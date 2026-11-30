@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { estimatePlan, LEADS_PER_PAGE, QUARRY_DEFAULTS, resolveQuarrySettings, type SettingsLevel } from "./quarrySettings.js";
+import { checkLevelSettings, estimatePlan, LEADS_PER_PAGE, QUARRY_DEFAULTS, resolveQuarrySettings, type SettingsLevel } from "./quarrySettings.js";
 
 interface Fixtures {
   defaults: Record<string, unknown>;
@@ -41,5 +41,42 @@ describe("plan estimate (shared fixtures)", () => {
   it.each(estimateFixtures.cases.map((c) => [c.name, c] as const))("%s", (_name, c) => {
     const settings = { ...QUARRY_DEFAULTS, ...c.settings };
     expect(estimatePlan(settings, c.input)).toEqual(c.expect);
+  });
+});
+
+describe("checking what a level may save", () => {
+  it("accepts valid values and names the problems in plain words", () => {
+    const ok = checkLevelSettings("org", { maxPagesPerJob: 50, fetchBackends: ["http"], schedulingAllowed: false, domainAllow: null });
+    expect(ok.problems).toEqual([]);
+    expect(ok.settings).toEqual({ maxPagesPerJob: 50, fetchBackends: ["http"], schedulingAllowed: false, domainAllow: null });
+    const bad = checkLevelSettings("project", { maxPagesPerJob: "lots", qualifiedScoreThreshold: 150, foo: 1, creditsPerQualifiedLead: 0, unitCosts: { pageFetch: 0 }, searchProvider: "" });
+    expect(Object.keys(bad.settings)).toEqual([]);
+    expect(bad.problems.map((p) => p.key)).toEqual(["maxPagesPerJob", "qualifiedScoreThreshold", "foo", "creditsPerQualifiedLead", "unitCosts", "searchProvider"]);
+    expect(bad.problems.find((p) => p.key === "creditsPerQualifiedLead")!.message).toBe("Credits per qualified lead can only be changed by the platform.");
+    expect(bad.problems.find((p) => p.key === "maxPagesPerJob")!.message).toBe("Pages per search is not a valid value.");
+  });
+
+  it("lets the platform and the plan set pricing", () => {
+    for (const scope of ["platform", "plan"] as const) {
+      const r = checkLevelSettings(scope, { creditsPerQualifiedLead: 2.5, minCreditsPerJob: 10, unitCosts: { pageFetch: 0.05 }, sourceDomains: { company_leads: ["a.test"] } });
+      expect(r.problems).toEqual([]);
+    }
+    expect(checkLevelSettings("platform", { unitCosts: { mystery: 1 } }).problems).toHaveLength(1);
+  });
+
+  it("agrees with the resolver: anything it accepts, the resolver applies", () => {
+    for (const c of fixtures.cases) {
+      for (const level of c.levels) {
+        if (!level.settings) continue;
+        const { settings } = checkLevelSettings(level.scope, level.settings);
+        // A value the checker rejects must also be one the resolver ignores.
+        for (const key of Object.keys(level.settings)) {
+          if (key in settings) continue;
+          const before = resolveQuarrySettings([]) as unknown as Record<string, unknown>;
+          const after = resolveQuarrySettings([{ scope: level.scope, settings: { [key]: level.settings[key] } }]) as unknown as Record<string, unknown>;
+          expect(after[key], `${c.name}: ${key}`).toEqual(before[key]);
+        }
+      }
+    }
   });
 });

@@ -216,3 +216,84 @@ export function estimatePlan(settings: Pick<QuarrySettings, "maxPagesPerJob" | "
   const estimatedCredits = Math.max(settings.minCreditsPerJob, Math.ceil(targetLeads * settings.creditsPerQualifiedLead));
   return { pages, targetLeads, expectedLeads, estimatedCredits };
 }
+
+/** Plain names for the settings, for forms and error messages. */
+export const SETTING_LABELS: Record<keyof QuarrySettings, string> = {
+  maxPagesPerJob: "Pages per search",
+  maxConcurrentJobs: "Searches running at once",
+  maxLeadsPerJob: "Leads per search",
+  maxJobMinutes: "Minutes per search",
+  enabledUseCases: "Kinds of search allowed",
+  fetchBackends: "Ways of reading pages",
+  searchProvider: "Search provider",
+  modelStrong: "Model for understanding and planning",
+  modelFast: "Model for reading pages",
+  creditsPerQualifiedLead: "Credits per qualified lead",
+  minCreditsPerJob: "Minimum credits per search",
+  unitCosts: "Unit costs",
+  qualifiedScoreThreshold: "Score a lead needs to count as a fit",
+  freshnessCutoffDays: "Days before a dated item is too old",
+  defaultGeography: "Default country",
+  domainAllow: "Only these websites",
+  domainDeny: "Never these websites",
+  retentionDays: "Days results are kept",
+  schedulingAllowed: "Scheduled searches",
+  webhookExportAllowed: "Sending results to a web address",
+  researchContextEnabled: "Market research while profiling",
+  sourceDomains: "Directories and portals to search",
+};
+
+export interface SettingsProblem {
+  key: string;
+  message: string;
+}
+
+function validFor(rule: Rule, key: string, v: unknown): boolean {
+  switch (rule.rule) {
+    case "min":
+    case "max":
+      return isInt(v) && (rule.max === undefined || v <= rule.max);
+    case "and":
+      return typeof v === "boolean";
+    case "intersect":
+      return isStrList(v) || (v === null && key === "domainAllow");
+    case "union":
+      return isStrList(v);
+    case "pref":
+      return isStr(v);
+    case "locked-number":
+      return isNonNegNumber(v);
+    case "locked-costs":
+      return !!v && typeof v === "object" && !Array.isArray(v) && Object.entries(v as Record<string, unknown>).every(([k, x]) => k in QUARRY_DEFAULTS.unitCosts && isNonNegNumber(x));
+    case "locked-lists":
+      return !!v && typeof v === "object" && !Array.isArray(v) && Object.values(v as Record<string, unknown>).every(isStrList);
+  }
+}
+
+/**
+ * What a level may save: known settings only, of the right kind, and no pricing outside the platform and the plan. Problems are
+ * in plain words for the person who typed them. (Values that merely cannot widen what the level above allows are accepted:
+ * resolving the cascade cuts them back, and the form shows the limit.)
+ */
+export function checkLevelSettings(scope: SettingsScope, input: Record<string, unknown>): { settings: Record<string, unknown>; problems: SettingsProblem[] } {
+  const settings: Record<string, unknown> = {};
+  const problems: SettingsProblem[] = [];
+  for (const [key, value] of Object.entries(input)) {
+    const rule = RULES[key as keyof QuarrySettings];
+    if (!rule) {
+      problems.push({ key, message: `"${key}" is not a setting.` });
+      continue;
+    }
+    const label = SETTING_LABELS[key as keyof QuarrySettings];
+    if ((rule.rule === "locked-number" || rule.rule === "locked-costs" || rule.rule === "locked-lists") && scope !== "platform" && scope !== "plan") {
+      problems.push({ key, message: `${label} can only be changed by the platform.` });
+      continue;
+    }
+    if (!validFor(rule, key, value)) {
+      problems.push({ key, message: `${label} is not a valid value.` });
+      continue;
+    }
+    settings[key] = value;
+  }
+  return { settings, problems };
+}

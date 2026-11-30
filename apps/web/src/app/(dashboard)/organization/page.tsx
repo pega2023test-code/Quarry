@@ -1,4 +1,5 @@
 "use client";
+import { ScopedSettings } from "@/components/quarry/SettingsForm";
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { useWorkspace } from "@/components/WorkspaceProvider";
@@ -446,6 +447,8 @@ export default function OrganizationPage() {
           )}
         </DialogContent>
       </Dialog>
+
+      {orgId && <ScopedSettings scope="org" id={orgId} title="Quarry settings" description="Narrow what searches can do for everyone in this organization. Leave a box empty to use your plan's setting. Only owners and admins can save." />}
     </div>
   );
 }

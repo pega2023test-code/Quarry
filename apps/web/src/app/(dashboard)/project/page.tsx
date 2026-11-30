@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { ScopedSettings } from "@/components/quarry/SettingsForm";
 import type { ProjectRow } from "@/lib/types";
 
 /**
@@ -52,7 +53,7 @@ export default function ProjectSettingsPage() {
   }
 
   return (
-    <div className="flex max-w-2xl flex-col gap-6">
+    <div className="flex max-w-3xl flex-col gap-6">
       <div className="page-head flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
           <PageTitle>Project settings</PageTitle>
@@ -112,6 +113,8 @@ export default function ProjectSettingsPage() {
           </CardContent>
         </Card>
       )}
+
+      {project && <ScopedSettings scope="project" id={project.id} title="Quarry settings for this project" description="Narrow what a search can do in this project. Leave a box empty to use the organization's setting." />}
 
       <CreateProjectDialog
         open={creating}

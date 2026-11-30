@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, basename, extname } from "node:path";
 
-const SKIP_DIRS = new Set(["node_modules", "dist", ".next", ".turbo"]);
+const SKIP_DIRS = new Set(["node_modules", ".venv", "dist", ".next", ".turbo"]);
 const files = [];
 function walk(dir) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {

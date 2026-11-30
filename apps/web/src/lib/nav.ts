@@ -34,6 +34,7 @@ export const PLATFORM_NAV_ITEMS: NavItem[] = [
   { href: "/platform", label: "Overview", icon: ShieldCheck },
   { href: "/platform/configurations", label: "Configurations", icon: SlidersHorizontal },
   { href: "/platform/customers", label: "Customers", icon: Building2 },
+  { href: "/platform/quarry", label: "Quarry", icon: Search },
 ];
 
 export const NAV_ITEMS: NavItem[] = NAV_GROUPS.flatMap((g) => g.items);
