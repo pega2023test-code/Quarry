@@ -9,6 +9,7 @@ import { runAiCatalogSyncTick } from "./aiCatalogSync.js";
 import { runBillingAlertTick } from "./pushBilling.js";
 import { runQuarryScheduleTick } from "./quarrySchedules.js";
 import { runQuarryAlertTick } from "./quarryAlerts.js";
+import { runQuarryRetentionTick } from "./quarryRetention.js";
 import { recordTick, startHealthServer } from "./healthServer.js";
 
 const log = pino({
@@ -42,6 +43,7 @@ async function main() {
       // Start due scheduled searches first, then tell people about searches that have just finished.
       await runQuarryScheduleTick(log).catch((err) => log.error({ err }, "quarry schedule tick failed"));
       await runQuarryAlertTick(log).catch((err) => log.error({ err }, "quarry alert tick failed"));
+      await runQuarryRetentionTick(log).catch((err) => log.error({ err }, "quarry retention tick failed"));
       recordTick();
     },
     { connection: getRedisConnection() }

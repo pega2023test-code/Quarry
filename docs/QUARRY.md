@@ -1,78 +1,104 @@
 # Quarry
 
-Working design doc for Quarry, an AI lead-generation agent (later a general web research agent) built on this starter. The requirements live in [QUARRY_BRIEF.md](QUARRY_BRIEF.md); this file is the condensed architecture and the running status. **Resume a session with:** "Read docs/QUARRY_BRIEF.md and docs/QUARRY.md; we're starting M<n>".
+Architecture, states, settings, compliance defaults and the runbook for Quarry, an AI lead-generation and web-research agent built on this starter. The requirements are in [QUARRY_BRIEF.md](QUARRY_BRIEF.md). **To continue work in a new session:** "Read docs/QUARRY_BRIEF.md and docs/QUARRY.md; we're working on <topic>".
 
 ## Status
 
 | Milestone | State |
 |---|---|
-| M0 Orientation | done (this doc, rename, brief committed) |
-| M1 Database | not started |
-| M2 Engine skeleton | not started |
-| M3 Understand → plan | not started |
-| M4 Run pipeline (company_leads) | not started |
-| M5 Settings and console | not started |
-| M6 Phase 2 | not started |
-| M7 Phase 3 | not started |
-| M8 Evaluation and hardening | not started |
+| M0 Orientation | done |
+| M1 Database (0008-0012, RLS, credit RPCs, row types) | done; **run on a real Postgres only in tests (PGlite), not yet on your Supabase project** |
+| M2 Engine skeleton, guards, internal credentials route, settings cascade | done |
+| M3 Understand, profile, clarify, plan; API routes; web pages | done |
+| M4 Run pipeline (company_leads), exports | done; **never run against the live web yet** (tests use recorded pages) |
+| M5 Settings and platform console | done |
+| M6 Schedules, webhook export, alerts, enrichment interface, decision_makers, buyer_requirements | done; **no enrichment provider is built** (see below) |
+| M7 General research | done (own guarded pipeline, not the `web-scout-ai` runtime: see below) |
+| M8 Evaluation, load test, retention, security review | done; the evaluation set is a seed, replace it with real briefs |
 
 ## What it does
 
-A person writes a free-form paragraph. Quarry classifies the use case itself (`company_leads`, `decision_makers`, `buyer_requirements`, `general_research`), builds an ICP and target segments, asks at most 3 questions per round (2 rounds), then shows a plan (columns, sources, queries, page budget, estimated credits) for approval. Nothing is scraped before approval. On approval credits are reserved and the job runs discover → fetch → extract → enrich → verify → deliver, streaming progress. Results are a table where each field carries a source URL, evidence and confidence, and each lead a fit score. Unused credits are refunded at settlement.
+A person writes a free-form paragraph. Quarry classifies the use case itself (`company_leads`, `decision_makers`, `buyer_requirements`, `general_research`), builds an ICP and target segments, asks at most 3 questions per round (2 rounds), then shows a plan (columns, sources, queries, page budget, estimated credits) to approve. Nothing is searched before approval. On approval credits are reserved and the job runs discover, fetch, extract, enrich, verify, deliver, with live progress. Results are a table where each value has its source address, a short quote and a confidence, and each lead a fit score. Unused credits are refunded when the job ends.
 
 ## Architecture
 
 ```
 Web (Next.js) ──► API (Fastify /v1) ──► Postgres (Supabase, RLS)
-                       │  enqueue {job_id} only
+                       │ enqueue {job_id} only
                        ▼
-                  Redis (BullMQ)  ◄── Node worker (schedules, alerts)
+                  Redis (BullMQ) ◄──── Node worker: scheduled runs, job-finished alerts, retention
                        │
                        ▼
-              apps/engine (Python 3.13)  ──► Postgres (service role, scoped by job)
-                       │   POST /internal/v1/engine/credentials (ENGINE_INTERNAL_TOKEN)
-                       └──────────────► API (decrypts vault keys; engine keeps them in memory only)
+              apps/engine (Python 3.13) ──► Postgres (service role, every query scoped by the job)
+                       │  POST /internal/v1/engine/credentials  (ENGINE_INTERNAL_TOKEN)
+                       └──────────────────► API (decrypts vault keys; the engine keeps them in memory for the job only)
 ```
 
-- Queues: `quarry-understand` (understand, profile, clarify, plan) and `quarry-run` (execution). Concurrency per queue and per org from plan limits.
-- The queue payload is `{job_id}` only. The engine derives `org_id`/`project_id` from the job row and scopes every query by them.
-- Credentials never go in Redis and are never decrypted in Python. The API route verifies the job is `running` or `planning`, then returns the org's own key, else the platform key within the monthly allowance. Kinds: `llm`, `search`, `apify`, `enrichment:<provider>`.
-- Platform search/Apify keys are stored through the existing vault from the platform console, not env vars.
+- Queues: `quarry-understand` (understand, profile, clarify, plan; job status `understanding`/`planning`) and `quarry-run` (status `queued`). A delivery whose job is in another state is ignored. Each organization runs at most `maxConcurrentJobs` at once (Redis slots); extra jobs are re-queued with a delay.
+- The queue payload is `{job_id}`. The engine reads org and project from the job row, never from the payload.
+- Keys never go in Redis and are never decrypted in Python. The credentials route checks the job is understanding, planning or running, then returns the organization's own key, else the platform's (for AI, within the monthly allowance, counted once per job). Kinds: `llm` (role `strong`/`fast`), `search`, `apify` (refused unless the plan enables it), `enrichment:<provider>`. Platform keys live in `platform_credentials` as `quarry_search_serper`, `quarry_search_brave`, `quarry_apify`, set in the platform console.
+- Models: the starter's catalog and picker choose per role (`quarry_strong`: understanding, planning, answers; `quarry_fast`: extraction, fit scoring). `modelStrong`/`modelFast` settings can pin one. The engine maps provider and model to a LiteLLM id.
 
 ## Job states
 
-`draft → understanding → awaiting_input ⇄ understanding → planning → awaiting_approval → queued → running → completed | partial | failed | cancelled`
+`draft, understanding, awaiting_input, planning, awaiting_approval, queued, running, completed | partial | failed | cancelled`
 
-Plan edits create a new `quarry_plans` version. Partial results are kept on failure or cancellation. A run stops at the first of: page budget, credit reservation, time limit, target lead count; the reason is stored in `stop_reason`.
+Moves between states are conditional updates ("only if still in state X"), so two clicks cannot both win. `partial` means it stopped on the time limit or a search failure with results kept. A run stops at the first of: page budget, credits reserved (billable leads), time limit, lead target, cancel; the reason is in `stop_reason`. Leads are delivered after every batch of pages, so a failure or cancel keeps what was found.
 
-## Engine stages (`apps/engine/quarry_engine/stages/`)
+## Credits
 
-understand → profile → clarify → plan → discover → fetch ladder (http → browser → Apify) → extract → enrich (Phase 2) → verify → deliver; `research` for Phase 3. Every stage has pydantic input/output models (`BriefSpec`, `ICP`, `Segment`, `Question`, `Plan`, `Column`, `SourceStrategy`, `LeadRecord`, `FieldValue{value, source_url, evidence, confidence}`). Extraction never invents values: absent means null.
-
-## Data model (migrations 0008+)
-
-`quarry_briefs`, `quarry_jobs`, `quarry_questions`, `quarry_plans`, `quarry_job_events` (Realtime), `quarry_leads`, `quarry_lead_sources`, `quarry_seen_leads`, `quarry_schedules`, `quarry_cost_ledger`, `quarry_settings`, `quarry_exports`. RLS on every table in the same migration using `can_read_project` / `can_write_project` / `can_admin_org`; platform/plan settings are platform-admin only. Credit RPCs `reserve_quarry_credits` and `settle_quarry_credits` are atomic, security definer, service-role only, added beside the existing message-quota functions.
+Billing unit: credits per qualified lead (`creditsPerQualifiedLead`), with a per-job minimum (`minCreditsPerJob`) charged once real work was done. Approve reserves the plan's estimate (the most the job can cost: target leads times the rate, never below the minimum); `reserve_quarry_credits` and `settle_quarry_credits` are atomic (one row lock on `org_billing`), idempotent per job, and service-role only. Settlement bills qualified leads and refunds the rest. A run never delivers more qualified leads than its reservation can pay for.
 
 ## Settings cascade
 
-platform → plan → org → project → job; each level may only narrow the one above. One resolver in TypeScript (`packages/core`) and one in Python, both tested against shared JSON fixtures. Settings cover page/lead/concurrency caps, enabled use cases and fetch backends, search provider and models per role, credit pricing and ledger unit costs, qualified threshold, freshness, default geography (India), domain allow/deny, retention, scheduling and webhook permissions.
+platform, then plan, then organization, then project, then the job's own budget. The platform sets values freely; each level below can only narrow limits, switch permissions off, or choose among what is allowed. Pricing and directory lists belong to the platform and plan only. One resolver in TypeScript (`packages/core/src/quarrySettings.ts`) and one in Python (`apps/engine/quarry_engine/settings.py`), tested against `shared/quarry-settings-fixtures.json`; the plan estimate has `shared/quarry-estimate-fixtures.json`. Change a rule in one language and the other's tests fail until both agree. The settings are frozen into the job at approval (`settings_snapshot`).
 
-## Compliance defaults (enforced in code)
+Settings: pages, leads, minutes and concurrent jobs; enabled use cases and fetch backends; search provider and models; credits per qualified lead, minimum, unit costs for the ledger; qualified threshold; freshness days; default geography (India); allow and deny domains; retention days; scheduling, webhook export and market research permissions; directory/portal lists per use case.
 
-- Public pages only; no logins; no CAPTCHA solving; stop on bot walls and record why.
-- Respect robots.txt and crawl-delay; user agent `QuarryBot/1.0 (+<WEB_PUBLIC_URL>/bot)`; per-domain and global rate limits.
-- Personal contact details come only from enrichment providers, never scraped from pages.
-- SSRF guard on every outbound request (httpx transport and Playwright route interception), mirroring `packages/providers/src/net/safeFetch.ts`. Deployment should also apply network-level egress rules.
-- No secrets, decrypted credentials or full scraped personal data in logs.
+## Compliance defaults (enforced in code, with tests)
 
-## Starter facts that shape the plan (found in M0)
+- Public pages only. No logins, no CAPTCHA solving. A bot wall (HTTP 401/403/429 or a "prove you are human" page) stops that page with reason `blocked`; the ladder never escalates past a block.
+- robots.txt is fetched per host, cached and obeyed (including crawl-delay); an unreadable robots.txt means do not crawl. User agent `QuarryBot/1.0 (+<WEB_PUBLIC_URL>/bot)`: **publish a page at `/bot`** saying who runs it and how to ask to be excluded.
+- Per-domain politeness (Redis) and a per-organization job cap.
+- An individual's contact details never come from web pages. Columns marked `from_enrichment` are dropped from extraction; an email read from a page is kept only if it is a role mailbox (info@, sales@...). Individual contact fields are filled only by an enrichment provider.
+- Every value has its source address and an evidence quote that must appear in the page text, or the value is left empty.
+- SSRF guard on every outbound fetch from the engine: private, loopback, link-local (incl. 169.254.169.254), CGNAT, multicast, reserved and unique-local addresses, after DNS resolution, on every redirect hop; the connection is pinned to the validated address. The browser route guard checks every request including subresources. **Also add network-level egress rules on the engine host** (block private ranges and the metadata address): the browser guard cannot pin DNS, so this closes the small rebinding window.
+- No secret, decrypted credential or full scraped record is written to logs or events.
 
-- Credits today are one-at-a-time: `reserve_message_quota(org, message_uuid)` takes 1 from `org_billing.balance` and records it in `message_quota_charges`. Quarry needs an **amount-based** reserve/settle keyed by job, so `reserve_quarry_credits` is a new table (`quarry_credit_charges`) plus functions, following the same `for update` lock, `held`/`expired`/`exhausted` returns and service-role-only grants.
-- Plan limits live in `billing_plans` (`message_limit`, `duration_days`). Quarry-specific per-plan values (credits per qualified lead, job minimum) go in `quarry_settings` at plan scope.
-- Model picking uses `selectProviderAndModel` with task profiles in `packages/providers/src/router/taskProfiles.ts`; Quarry task types (`quarry_understand`, `quarry_extract`, …) are added there.
-- The worker is a single 5-minute tick plus a scheduler queue (`apps/worker/src/queues.ts`); schedules and job-finished alerts extend it (pattern: `pushBilling.ts`).
-- The Ask AI example (`apps/api/src/routes/askAi.ts`, `apps/web/src/app/(dashboard)/ask-ai/`) is the worked pattern; remove it once Quarry's pages replace its role.
+## Where things are
 
-## Runbook (filled in as milestones land)
+| Area | Files |
+|---|---|
+| Tables, RLS, credit functions | `packages/db/supabase/migrations/0008` to `0012`; row types `packages/db/src/quarry.ts`; migration tests `packages/db/src/quarryMigrations.test.ts` (PGlite, real Postgres) |
+| API | `apps/api/src/routes/quarry.ts` (jobs), `quarrySettings.ts` (settings, platform keys, costs), `quarrySchedules.ts`, `engineInternal.ts`; `apps/api/src/quarry/exportFile.ts` |
+| Engine | `apps/engine/quarry_engine/`: `worker.py`, `db.py` (scoped access), `guard/` (ssrf, browser, robots, ratelimit), `search/`, `fetch/`, `stages/` (understand, profile, clarify, plan, run, extract, verify, deliver, research), `enrich/` |
+| Worker | `apps/worker/src/quarrySchedules.ts`, `quarryAlerts.ts`, `quarryRetention.ts` |
+| Web | `apps/web/src/app/(dashboard)/quarry/`, `components/quarry/`, `lib/quarry.ts`; platform page `platform/quarry/` |
+| Evaluation | `eval/` (see its README); in-process concurrency tests `apps/engine/tests/test_load.py` |
 
-Local Python must be 3.13 (the machine has 3.14; use `uv` to provision 3.13). Engine env vars: `ENGINE_INTERNAL_TOKEN`, `API_INTERNAL_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `REDIS_URL`, `ENGINE_CONCURRENCY`, optional `SENTRY_DSN`. The engine and the Node worker both need paid Render plans (Chromium; schedules must not sleep).
+## Decisions worth knowing
+
+- **Research does not run `web-scout-ai`.** It fetches with its own stack (so our address checks and robots rules would not apply) and reads model keys from process environment variables (unsafe when one engine serves many organizations). Research uses the same guarded search, fetch and extraction as everything else and then writes a cited answer (`stages/research.py`). The profile stage can read a little market background first (`researchContextEnabled`, capped at 5 pages and 3 searches).
+- **No enrichment provider is built yet.** The interface and the step exist (`enrich/base.py`: `register_provider(name, factory)`); until one is registered, decision_makers finds names and titles from pages and leaves contact fields empty. Choose providers first, then add one behind the interface.
+- **Serper's request format is the widely used one but was not verifiable from its own docs.** Confirm on first live use (`search/providers.py`, base URL overridable). Brave's and Apify's were checked against their documentation.
+- BullMQ: Node `bullmq` 5.81.6 produces, Python `bullmq` 2.25.3 consumes. They share the Redis protocol but were not tested against each other here (no Redis locally): see the first-deploy checks below.
+
+## Runbook
+
+**Environment.** API and engine: `ENGINE_INTERNAL_TOKEN` (same value). Engine: `API_INTERNAL_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `REDIS_URL`, `WEB_PUBLIC_URL`, `ENGINE_CONCURRENCY` (default 2), optional `SENTRY_DSN`. The engine and the Node worker both need paid Render plans (Chromium; schedules must not sleep).
+
+**First deploy, in order.**
+1. Apply migrations (`npx supabase db push --linked` from `packages/db`). Check `quarry_job_events` and `quarry_jobs` are in the `supabase_realtime` publication.
+2. Set the variables; deploy API, worker, engine, web.
+3. Platform console, Quarry: save the Serper key (and Brave/Apify if used); set pricing on each plan.
+4. Smoke test the queue: create a brief in the web app. The job should move `understanding` to `awaiting_approval` within a minute. If it stays in `understanding`, the Node and Python BullMQ sides are not talking: check the engine log and that both use the same Redis and queue names (`quarry-understand`, `quarry-run`).
+5. Approve a small plan (10 pages, 3 leads) and watch the progress feed.
+6. Publish the `/bot` page.
+
+**Health.** Engine: `GET /` and `GET /health` (503 until the queue workers are up). Worker: `/` and `/tick`.
+
+**When a job is stuck.** `quarry_job_events` is the log of what it did. A job in `running` whose engine died is retried once by BullMQ stall recovery and then fails; credits are settled by the engine on any failure it can catch, and reserved credits of a job that never settles show in `quarry_credit_charges` with `settled_at is null`.
+
+**Retention.** The worker deletes leads, sources, progress log and research answers once a search is older than the retention period frozen in its settings (default 90 days), and stamps `purged_at`. Job rows, counters, the cost ledger, export records and the project's seen-lead memory are kept.
+
+**Evaluation.** `eval/README.md`. Run it after any change to prompts, plan generation, extraction or verification; compare precision@20, qualified rate, cost per qualified lead and time per job.

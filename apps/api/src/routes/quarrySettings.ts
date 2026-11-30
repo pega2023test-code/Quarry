@@ -181,6 +181,18 @@ export const quarrySettingsRoutes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
+  // One search's running cost, for the evaluation kit (cost per qualified lead).
+  app.get("/platform/quarry/jobs/:id/cost", async (req, reply) => {
+    if (!(await requirePlatformAdmin(req, reply))) return reply;
+    const { id } = z.object({ id: uuid }).parse(req.params);
+    const { data, error } = await createAdminClient().from("quarry_cost_ledger").select("kind, total").eq("job_id", id).limit(50_000);
+    if (error) return failed(req, reply, error);
+    const byKind: Record<string, number> = {};
+    for (const r of (data as { kind: string; total: number }[] | null) ?? []) byKind[r.kind] = (byKind[r.kind] ?? 0) + Number(r.total);
+    const round = (n: number) => Math.round(n * 1e6) / 1e6;
+    return { total: round(Object.values(byKind).reduce((a, b) => a + b, 0)), byKind: Object.fromEntries(Object.entries(byKind).map(([k, v]) => [k, round(v)])) };
+  });
+
   // ---- what Quarry cost to run against what customers paid ----
   app.get("/platform/quarry/costs", async (req, reply) => {
     if (!(await requirePlatformAdmin(req, reply))) return reply;

@@ -46,6 +46,8 @@ export interface QuarryJobRow {
   /** A research search's written answer: { answer, citations: [{ n, url, quote }], caveats }. Null for lead searches. */
   result: Record<string, unknown> | null;
   cancel_requested: boolean;
+  /** Set when the retention job has deleted this search's results. */
+  purged_at: string | null;
   created_at: string;
   started_at: string | null;
   finished_at: string | null;

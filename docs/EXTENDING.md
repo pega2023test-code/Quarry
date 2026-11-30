@@ -1,6 +1,6 @@
 # Building your product on the starter
 
-Your features live next to what is already here and reuse its rules: who can see what, credits, errors, alerts. The example feature **Ask AI** (`apps/api/src/routes/askAi.ts` and `apps/web/src/app/(dashboard)/ask-ai/page.tsx`) touches almost every piece: copy it as a pattern, then delete it.
+Your features live next to what is already here and reuse its rules: who can see what, credits, errors, alerts. The product's own feature, **Quarry** (`apps/api/src/routes/quarry.ts` and `apps/web/src/app/(dashboard)/quarry/`), touches almost every piece: copy it as a pattern. (The starter's original Ask AI example has been removed.)
 
 ## The model in one minute
 

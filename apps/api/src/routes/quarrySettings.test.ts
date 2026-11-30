@@ -194,6 +194,19 @@ describe("the platform's search and Apify keys", () => {
   });
 });
 
+describe("one search's cost", () => {
+  const JOB = "44444444-4444-4444-8444-444444444444";
+  it("adds up that search's ledger, for platform administrators only", async () => {
+    h.ledger = [{ kind: "page_fetch", total: 1.25 }, { kind: "page_fetch", total: 0.75 }, { kind: "llm_input_tokens", total: 0.5 }];
+    const res = await get(`/platform/quarry/jobs/${JOB}/cost`);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ total: 2.5, byKind: { page_fetch: 2, llm_input_tokens: 0.5 } });
+    expect(h.admin.log.find((o) => o.table === "quarry_cost_ledger")!.filters).toContainEqual(["eq", "job_id", JOB]);
+    h.isPlatformAdmin = false;
+    expect((await get(`/platform/quarry/jobs/${JOB}/cost`)).statusCode).toBe(403);
+  });
+});
+
 describe("cost against revenue", () => {
   it("adds up the ledger, payments and jobs per organization", async () => {
     h.ledger = [{ org_id: ORG, kind: "page_fetch", total: 2.5 }, { org_id: ORG, kind: "llm_input_tokens", total: 1.5 }];

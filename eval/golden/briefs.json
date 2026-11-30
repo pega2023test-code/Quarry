@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "_comment": "Seed set: ten example briefs with rule-based expectations. They are a starting point only. Replace them with real briefs from your target customers (and label real results by hand under expect.labels) before trusting the numbers. Rules: each lead must have require_fields filled, match at least one must_match_any pattern, and match no must_not_match pattern. field '*' means all of the lead's text.",
+  "cases": [
+    {
+      "id": "dairy-equipment",
+      "brief": "I run a company that makes stainless steel bulk milk chilling tanks in Gujarat. I want regional dairy cooperatives and private dairies in western India that run chilling centres and are expanding capacity, so I can offer them our tanks.",
+      "budget": { "pageBudget": 60, "targetLeads": 25 },
+      "answers": { "region": "Gujarat, Maharashtra and Rajasthan", "size": "Any size" },
+      "expect": { "min_leads": 8, "require_fields": ["company_name", "website"], "must_match_any": [{ "field": "*", "pattern": "dairy|milk|cooperative|co-operative" }], "must_not_match": [{ "field": "*", "pattern": "recipe|blog|wikipedia" }] }
+    },
+    {
+      "id": "compostable-packaging",
+      "brief": "We supply compostable food packaging made from sugarcane bagasse. Find restaurant chains and cloud kitchens in Bengaluru and Hyderabad with five or more outlets that we could pitch to.",
+      "budget": { "pageBudget": 60, "targetLeads": 25 },
+      "answers": { "outlets": "5 or more", "type": "Restaurant chains and cloud kitchens" },
+      "expect": { "min_leads": 8, "require_fields": ["company_name"], "must_match_any": [{ "field": "*", "pattern": "restaurant|kitchen|cafe|food|foods|dining|eatery|qsr" }], "must_not_match": [{ "field": "*", "pattern": "packaging manufacturer|wikipedia" }] }
+    },
+    {
+      "id": "culvert-tenders",
+      "brief": "I'm a small civil contractor. Find open tenders and buy requests for small bridge and culvert repair work in Tamil Nadu posted in the last 60 days.",
+      "budget": { "pageBudget": 50, "targetLeads": 20 },
+      "answers": { "state": "Tamil Nadu" },
+      "expect": { "min_leads": 5, "require_fields": ["title"], "must_match_any": [{ "field": "*", "pattern": "culvert|bridge|repair|road|civil|maintenance" }], "must_not_match": [{ "field": "*", "pattern": "software|catering|stationery" }] }
+    },
+    {
+      "id": "solar-epc",
+      "brief": "We manufacture solar mounting structures. Find solar EPC contractors and rooftop installers in Maharashtra who build commercial and industrial projects and could buy our structures in volume.",
+      "budget": { "pageBudget": 60, "targetLeads": 25 },
+      "answers": { "segment": "Commercial and industrial", "region": "Maharashtra" },
+      "expect": { "min_leads": 8, "require_fields": ["company_name", "website"], "must_match_any": [{ "field": "*", "pattern": "solar|epc|rooftop|renewable|photovoltaic|pv" }], "must_not_match": [{ "field": "*", "pattern": "residential only|wikipedia" }] }
+    },
+    {
+      "id": "tiruppur-garment-exporters",
+      "brief": "I sell industrial sewing machine spares. Find garment manufacturers and exporters in Tiruppur and Coimbatore with their own stitching units.",
+      "budget": { "pageBudget": 50, "targetLeads": 20 },
+      "answers": { "region": "Tiruppur and Coimbatore" },
+      "expect": { "min_leads": 8, "require_fields": ["company_name"], "must_match_any": [{ "field": "*", "pattern": "garment|apparel|knit|textile|export|hosiery|clothing" }], "must_not_match": [{ "field": "*", "pattern": "retail store|wikipedia" }] }
+    },
+    {
+      "id": "kerala-medical-distributors",
+      "brief": "We import dental and surgical consumables. Find medical equipment and consumables distributors in Kerala that supply hospitals and clinics.",
+      "budget": { "pageBudget": 50, "targetLeads": 20 },
+      "answers": { "region": "Kerala" },
+      "expect": { "min_leads": 6, "require_fields": ["company_name"], "must_match_any": [{ "field": "*", "pattern": "medical|surgical|dental|hospital|healthcare|distribut" }], "must_not_match": [{ "field": "*", "pattern": "pharmacy chain|wikipedia" }] }
+    },
+    {
+      "id": "chennai-3pl",
+      "brief": "We run a D2C brand and need third-party logistics and warehousing providers near Chennai port that handle e-commerce fulfilment. We want to approach them for a partnership.",
+      "budget": { "pageBudget": 50, "targetLeads": 20 },
+      "answers": { "region": "Chennai and nearby" },
+      "expect": { "min_leads": 6, "require_fields": ["company_name", "website"], "must_match_any": [{ "field": "*", "pattern": "logistics|warehous|fulfil|3pl|supply chain|freight" }], "must_not_match": [{ "field": "*", "pattern": "courier tracking|wikipedia" }] }
+    },
+    {
+      "id": "coaching-institutes",
+      "brief": "We build exam-preparation software. Find established coaching institutes in Rajasthan and Delhi NCR for competitive exams that run multiple centres.",
+      "budget": { "pageBudget": 50, "targetLeads": 20 },
+      "answers": { "region": "Rajasthan and Delhi NCR" },
+      "expect": { "min_leads": 6, "require_fields": ["company_name"], "must_match_any": [{ "field": "*", "pattern": "coaching|institute|academy|classes|tutorial|exam|iit|neet|upsc" }], "must_not_match": [{ "field": "*", "pattern": "university|wikipedia" }] }
+    },
+    {
+      "id": "organic-spice-buyers",
+      "brief": "I grow and export organic turmeric and black pepper from Kerala. Find importers and distributors of organic spices in the UAE and Saudi Arabia.",
+      "budget": { "pageBudget": 50, "targetLeads": 20 },
+      "answers": { "region": "UAE and Saudi Arabia" },
+      "expect": { "min_leads": 6, "require_fields": ["company_name"], "must_match_any": [{ "field": "*", "pattern": "spice|import|trading|foodstuff|distribut|organic" }], "must_not_match": [{ "field": "*", "pattern": "recipe|blog|wikipedia" }] }
+    },
+    {
+      "id": "research-milk-chilling-rules",
+      "brief": "How quickly must raw milk be cooled after milking at collection centres in India, and which authority sets that rule? I need this for a compliance note.",
+      "budget": { "pageBudget": 30, "targetLeads": 10 },
+      "answers": {},
+      "expect": { "min_leads": 3, "require_fields": ["finding"], "must_match_any": [{ "field": "*", "pattern": "milk|chill|cool|fssai|bis|dairy" }], "must_not_match": [{ "field": "*", "pattern": "recipe" }] }
+    }
+  ]
+}

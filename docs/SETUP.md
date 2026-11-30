@@ -72,7 +72,7 @@ Free-tier hosting sleeps when idle. Point an uptime monitor (cron-job.org, Uptim
 
 - Sign up with a second account: it gets a trial, a welcome email, and no platform console.
 - Connect an AI key under Organization: it is tested and shows as Connected.
-- Open **Ask AI** (the example feature): the answer arrives and the credit count on the dashboard drops by one.
+- Open **Quarry**, write a short brief: it plans within a minute; approve a small plan and the credit count on the dashboard drops by the leads that fit (see [QUARRY.md](QUARRY.md) for the engine, its variables and the first-deploy checks).
 - Buy a plan with Easebuzz in Test mode: credits are added when the payment returns.
 - Alerts: open the bell menu on your phone, turn alerts on, and send a test.
 
