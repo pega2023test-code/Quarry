@@ -78,7 +78,9 @@ function isBlockedV6(ip: string): boolean {
   if (allZeroUntil(5) && (x[5] === 0xffff || x[5] === 0)) {
     return isBlockedV4(`${x[6] >> 8}.${x[6] & 0xff}.${x[7] >> 8}.${x[7] & 0xff}`);
   }
-  if (x[0] === 0x64 && x[1] === 0xff9b) return true; // NAT64 (can reach v4 internals)
+  if (x[0] === 0x64 && x[1] === 0xff9b) return true; // NAT64 (can reach v4 internals), including 64:ff9b:1::/48
+  if (x[0] === 0x2002) return true; // 6to4 (embeds an IPv4 address)
+  if (x[0] === 0x2001 && x[1] === 0) return true; // Teredo (embeds an IPv4 address)
   if ((x[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 unique-local
   if ((x[0] & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
   if ((x[0] & 0xff00) === 0xff00) return true; // multicast

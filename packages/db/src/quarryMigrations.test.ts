@@ -115,6 +115,15 @@ describe("row-level security", () => {
     await expect(asUser(U.owner, () => db.exec(`insert into quarry_leads (job_id, fingerprint) values ('${JOB_A}', 'f')`))).rejects.toThrow(/row-level security/);
   });
 
+  it("lets people read schedules of their project but not write them directly", async () => {
+    await db.exec(`insert into quarry_schedules (project_id, brief_id, plan_snapshot, interval_hours) values ('${PROJ_A}', '${BRIEF_A}', '{}', 24)`);
+    expect(await asUser(U.viewer, () => rows(`select 1 from quarry_schedules`))).toHaveLength(1);
+    expect(await asUser(U.outsider, () => rows(`select 1 from quarry_schedules`))).toHaveLength(0);
+    await expect(asUser(U.owner, () => db.exec(`insert into quarry_schedules (project_id, brief_id, plan_snapshot, interval_hours, created_by) values ('${PROJ_A}', '${BRIEF_A}', '{}', 24, '${U.platform}')`))).rejects.toThrow(/row-level security/);
+    await asUser(U.owner, () => db.exec(`update quarry_schedules set active = false`));
+    expect((await rows(`select active from quarry_schedules`))[0]?.active).toBe(true); // the update matched no rows
+  });
+
   it("keeps platform and plan settings, and the cost ledger, to platform admins", async () => {
     await db.exec(`insert into quarry_cost_ledger (job_id, kind, units, unit_cost, total) values ('${JOB_A}', 'page_fetch', 1, 0.1, 0.1)`);
     expect(await asUser(U.owner, () => rows(`select 1 from quarry_settings where scope = 'platform'`))).toHaveLength(0);
@@ -178,6 +187,26 @@ describe("credits", () => {
     expect(Number((await rows(`select settle_quarry_credits('${JOB_A2}', 999) as r`))[0]?.r)).toBe(0);
     expect(await balance(ORG_A)).toBe(75);
     expect(Number((await rows(`select settle_quarry_credits('${JOB_B}', 0) as r`))[0]?.r)).toBe(0);
+  });
+
+  it("a refunded reservation does not make the next approval free", async () => {
+    await db.exec(`update org_billing set balance = 100, held = false, unlimited = false, period_end = now() + interval '7 days' where org_id = '${ORG_A}'`);
+    const job = "40000000-0000-0000-0000-0000000000a3";
+    await db.exec(`insert into quarry_jobs (id, brief_id, project_id) values ('${job}', '${BRIEF_A}', '${PROJ_A}')`);
+    expect(await reserve(ORG_A, job, 30)).toBe("ok");
+    expect(await balance(ORG_A)).toBe(70);
+    expect(Number((await rows(`select settle_quarry_credits('${job}', 0) as r`))[0]?.r)).toBe(30); // the run could not be queued: all back
+    expect(await balance(ORG_A)).toBe(100);
+    expect(await reserve(ORG_A, job, 30)).toBe("ok"); // approved again
+    expect(await balance(ORG_A)).toBe(70); // and charged again
+    expect(await reserve(ORG_A, job, 30)).toBe("ok"); // a retry of the open reservation charges nothing more
+    expect(await balance(ORG_A)).toBe(70);
+    await db.exec(`update org_billing set balance = 5 where org_id = '${ORG_A}'`);
+    expect(Number((await rows(`select settle_quarry_credits('${job}', 10) as r`))[0]?.r)).toBe(20);
+    const again = "40000000-0000-0000-0000-0000000000a4";
+    await db.exec(`insert into quarry_jobs (id, brief_id, project_id) values ('${again}', '${BRIEF_A}', '${PROJ_A}')`);
+    expect(await reserve(ORG_A, again, 999)).toBe("exhausted"); // and a settled job cannot slip past the balance check
+    await db.exec(`update org_billing set balance = 100 where org_id = '${ORG_A}'`);
   });
 
   it("does not move the balance of an unlimited organization", async () => {

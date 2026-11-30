@@ -52,7 +52,7 @@ For each feature, in this order:
 
 ## E. Quarry-specific (see [QUARRY.md](QUARRY.md))
 
-- [ ] Apply migrations `0008` to `0012` (`npx supabase db push --linked`). They have run on a real Postgres in tests (PGlite) but not yet on your Supabase project.
+- [ ] Apply migrations `0008` to `0013` (`npx supabase db push --linked`). They have run on a real Postgres in tests (PGlite) but not yet on your Supabase project.
 - [ ] Set `ENGINE_INTERNAL_TOKEN` on the API and the engine, plus the engine's own variables (`.env.example`); deploy the engine and move the worker to a paid plan.
 - [ ] In the platform console (Quarry): save the Serper key (confirm Serper's request format on first live use), set credits per qualified lead and the per-job minimum on each plan.
 - [ ] Publish the `/bot` page the crawler's user agent points to; add egress rules (block private ranges and 169.254.169.254) on the engine host.

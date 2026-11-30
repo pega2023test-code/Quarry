@@ -289,6 +289,7 @@ describe("approving", () => {
     expect(h.job!.status).toBe("queued");
     expect((h.job!.settings_snapshot as Record<string, number>).maxPagesPerJob).toBe(50);
     expect((h.job!.settings_snapshot as Record<string, number>).maxLeadsPerJob).toBe(40);
+    expect(h.job!.settings_snapshot).not.toHaveProperty("unitCosts"); // the operator's costs are not stored where members can read them
   });
 
   it("will not approve twice: only one click wins and only one reservation is made", async () => {

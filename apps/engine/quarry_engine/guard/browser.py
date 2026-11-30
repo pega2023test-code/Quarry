@@ -56,3 +56,15 @@ def make_route_handler(
 async def install_route_guard(target: Any, on_blocked: BlockedCallback | None = None, resolver: Resolver = system_resolver) -> None:
     """Install the guard on a Playwright page or browser context (it is checked on every request, subresources included)."""
     await target.route("**/*", make_route_handler(on_blocked, resolver))
+    await block_websockets(target, on_blocked)
+
+
+async def block_websockets(target: Any, on_blocked: BlockedCallback | None = None) -> None:
+    """A page has no business opening a WebSocket in a crawl, and route() does not see them: refuse every one (blind internal port probing)."""
+
+    async def refuse(ws: Any) -> None:
+        if on_blocked:
+            on_blocked(str(ws.url), "websockets are not allowed")
+        await ws.close()
+
+    await target.route_web_socket("**/*", refuse)

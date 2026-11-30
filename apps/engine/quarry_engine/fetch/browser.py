@@ -13,7 +13,7 @@ from typing import Any
 
 from quarry_engine.fetch.ladder import FetchFailure, Page
 from quarry_engine.fetch.text import looks_like_bot_wall
-from quarry_engine.guard.browser import make_route_handler
+from quarry_engine.guard.browser import block_websockets, make_route_handler
 from quarry_engine.guard.ssrf import UnsafeUrlError, assert_safe_url_shape
 
 log = logging.getLogger("quarry.browser")
@@ -37,6 +37,7 @@ class BrowserFetcher:
                 async def on_context(page: Any, context: Any, **_: Any) -> Any:
                     # EVERY request from this browser, subresources included, is checked first.
                     await context.route("**/*", make_route_handler(lambda url, why: log.warning("browser request blocked: %s", why)))
+                    await block_websockets(context)
                     return page
 
                 crawler.crawler_strategy.set_hook("on_page_context_created", on_context)

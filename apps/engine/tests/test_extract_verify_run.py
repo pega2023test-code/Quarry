@@ -9,7 +9,7 @@ import httpx
 
 from quarry_engine.config import Config
 from quarry_engine.costs import CostRecorder
-from quarry_engine.credentials import CredentialClient
+from quarry_engine.credentials import CredentialClient, CredentialError
 from quarry_engine.db import JobDb
 from quarry_engine.events import EventWriter
 from quarry_engine.fetch.ladder import FetchOutcome, Page
@@ -611,3 +611,104 @@ async def test_a_run_never_reads_another_organizations_rows() -> None:
     for method, path, params, _body in fake.calls:
         if path.startswith("quarry_") and path not in ("quarry_jobs",) and method == "GET":
             assert ("org_id", f"eq.{ORG_A}") in params, path
+
+
+# ---------- found by the security review ----------
+async def test_the_run_is_claimed_as_running_before_any_key_is_requested() -> None:
+    fake = FakeDb()
+    settings = ctx_parts(fake, make_plan())
+    seen: list[str] = []
+    db, row = await JobDb.load(fake.rest(), JOB_A)
+    creds = CredentialClient(
+        "https://api.test",
+        "t",
+        JOB_A,
+        httpx.AsyncClient(
+            transport=httpx.MockTransport(
+                lambda r: httpx.Response(200, json={"provider": "a", "credentials": {"apiKey": "k"}, "model": "m"})
+            )
+        ),
+    )
+    ctx = JobContext(
+        cfg=Config.from_env(ENV),
+        db=db,
+        job=row,
+        settings=settings,
+        events=EventWriter(db),
+        costs=CostRecorder(db, settings["unitCosts"]),
+        creds=creds,
+    )
+
+    async def factory(c: JobContext) -> RunDeps:
+        seen.append(fake.tables["quarry_jobs"][0]["status"])  # what the credentials endpoint would see
+        raise CredentialError("stop here")
+
+    await make_run_handler(factory)(ctx)
+    assert seen == ["running"]
+
+
+async def test_a_job_cancelled_before_it_started_is_not_run_or_revived() -> None:
+    fake = FakeDb()
+    settings = ctx_parts(fake, make_plan(), status="cancelled")
+    called: list[int] = []
+    db, row = await JobDb.load(fake.rest(), JOB_A)
+    creds = CredentialClient("https://api.test", "t", JOB_A, httpx.AsyncClient())
+    ctx = JobContext(
+        cfg=Config.from_env(ENV),
+        db=db,
+        job=row,
+        settings=settings,
+        events=EventWriter(db),
+        costs=CostRecorder(db, settings["unitCosts"]),
+        creds=creds,
+    )
+
+    async def factory(c: JobContext) -> RunDeps:
+        called.append(1)
+        raise AssertionError("must not run")
+
+    await make_run_handler(factory)(ctx)
+    assert called == [] and fake.tables["quarry_jobs"][0]["status"] == "cancelled"
+
+
+async def test_a_genuine_quote_cannot_be_paired_with_a_different_value() -> None:
+    reply = {
+        "leads": [
+            {
+                "fields": {
+                    "company_name": {
+                        "value": "Acme Dairy Pvt Ltd",
+                        "evidence": "Acme Dairy Pvt Ltd runs 14 milk chilling centres",
+                        "confidence": 0.9,
+                    },
+                    "website": {
+                        "value": "https://www.acmedairy.example",
+                        "evidence": "Visit https://www.acmedairy.example",
+                        "confidence": 0.9,
+                    },
+                    "chilling_centres": {
+                        "value": 900,
+                        "evidence": "14 milk chilling centres",
+                        "confidence": 0.9,
+                    },  # real quote, wrong number
+                    "email": {
+                        "value": "sales@elsewhere.example",
+                        "evidence": "Write to us at info@acmedairy.example",
+                        "confidence": 0.9,
+                    },  # real quote, other address
+                }
+            }
+        ]
+    }
+    (lead,) = await extract_page(llm_with(lambda kw: reply), make_plan(), page("https://acmedairy.example/", ACME_TEXT))
+    assert set(lead.fields) == {"company_name", "website"}
+
+
+def test_operator_unit_costs_come_from_the_live_settings_not_the_stored_snapshot() -> None:
+    from quarry_engine.stages.run import frozen_settings
+
+    ctx: Any = type("C", (), {})()
+    ctx.job = {"settings_snapshot": {"maxPagesPerJob": 7}}  # no unitCosts: customers can read this column
+    ctx.settings = {**DEFAULTS, "unitCosts": {**DEFAULTS["unitCosts"], "pageFetch": 0.5}}
+    out = frozen_settings(ctx)
+    assert out["maxPagesPerJob"] == 7 and out["unitCosts"]["pageFetch"] == 0.5

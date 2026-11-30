@@ -57,7 +57,7 @@ def model(kw: dict[str, Any]) -> Any:
             "leads": [
                 {
                     "fields": {
-                        "company_name": {"value": f"Dairy {host}", "evidence": f"Dairy company {url}", "confidence": 0.9},
+                        "company_name": {"value": host, "evidence": host, "confidence": 0.9},
                         "website": {"value": f"https://{host}", "evidence": text[:40], "confidence": 0.9},
                     }
                 }

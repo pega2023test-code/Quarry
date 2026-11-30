@@ -7,14 +7,14 @@ Architecture, states, settings, compliance defaults and the runbook for Quarry, 
 | Milestone | State |
 |---|---|
 | M0 Orientation | done |
-| M1 Database (0008-0012, RLS, credit RPCs, row types) | done; **run on a real Postgres only in tests (PGlite), not yet on your Supabase project** |
+| M1 Database (0008-0013, RLS, credit RPCs, row types) | done; **run on a real Postgres only in tests (PGlite), not yet on your Supabase project** |
 | M2 Engine skeleton, guards, internal credentials route, settings cascade | done |
 | M3 Understand, profile, clarify, plan; API routes; web pages | done |
 | M4 Run pipeline (company_leads), exports | done; **never run against the live web yet** (tests use recorded pages) |
 | M5 Settings and platform console | done |
 | M6 Schedules, webhook export, alerts, enrichment interface, decision_makers, buyer_requirements | done; **no enrichment provider is built** (see below) |
 | M7 General research | done (own guarded pipeline, not the `web-scout-ai` runtime: see below) |
-| M8 Evaluation, load test, retention, security review | done; the evaluation set is a seed, replace it with real briefs |
+| M8 Evaluation, load test, retention, security review ([SECURITY_REVIEW.md](SECURITY_REVIEW.md)) | done; the evaluation set is a seed, replace it with real briefs |
 
 ## What it does
 
@@ -62,14 +62,14 @@ Settings: pages, leads, minutes and concurrent jobs; enabled use cases and fetch
 - Per-domain politeness (Redis) and a per-organization job cap.
 - An individual's contact details never come from web pages. Columns marked `from_enrichment` are dropped from extraction; an email read from a page is kept only if it is a role mailbox (info@, sales@...). Individual contact fields are filled only by an enrichment provider.
 - Every value has its source address and an evidence quote that must appear in the page text, or the value is left empty.
-- SSRF guard on every outbound fetch from the engine: private, loopback, link-local (incl. 169.254.169.254), CGNAT, multicast, reserved and unique-local addresses, after DNS resolution, on every redirect hop; the connection is pinned to the validated address. The browser route guard checks every request including subresources. **Also add network-level egress rules on the engine host** (block private ranges and the metadata address): the browser guard cannot pin DNS, so this closes the small rebinding window.
+- SSRF guard on every outbound fetch from the engine: private, loopback, link-local (incl. 169.254.169.254), CGNAT, multicast, reserved and unique-local addresses, after DNS resolution, on every redirect hop; the connection is pinned to the validated address. The browser route guard checks every request including subresources. **Network-level egress rules on the engine host are required** (block private ranges and the metadata address): the browser guard cannot pin DNS, so this closes the rebinding window. WebSockets are refused outright.
 - No secret, decrypted credential or full scraped record is written to logs or events.
 
 ## Where things are
 
 | Area | Files |
 |---|---|
-| Tables, RLS, credit functions | `packages/db/supabase/migrations/0008` to `0012`; row types `packages/db/src/quarry.ts`; migration tests `packages/db/src/quarryMigrations.test.ts` (PGlite, real Postgres) |
+| Tables, RLS, credit functions | `packages/db/supabase/migrations/0008` to `0013`; row types `packages/db/src/quarry.ts`; migration tests `packages/db/src/quarryMigrations.test.ts` (PGlite, real Postgres) |
 | API | `apps/api/src/routes/quarry.ts` (jobs), `quarrySettings.ts` (settings, platform keys, costs), `quarrySchedules.ts`, `engineInternal.ts`; `apps/api/src/quarry/exportFile.ts` |
 | Engine | `apps/engine/quarry_engine/`: `worker.py`, `db.py` (scoped access), `guard/` (ssrf, browser, robots, ratelimit), `search/`, `fetch/`, `stages/` (understand, profile, clarify, plan, run, extract, verify, deliver, research), `enrich/` |
 | Worker | `apps/worker/src/quarrySchedules.ts`, `quarryAlerts.ts`, `quarryRetention.ts` |

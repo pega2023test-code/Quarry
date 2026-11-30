@@ -100,7 +100,8 @@ class Llm:
     async def complete_json(self, role: Role, system: str, user: str, schema: type[M], *, max_tokens: int = 3000, attempts: int = 3) -> M:
         cred = await self._creds.get("llm", role=role)
         override = self._settings["modelStrong" if role == "strong" else "modelFast"]
-        model_name = override if override != "auto" else cred.model
+        # A pinned model applies to a customer's OWN key. On the platform's key the platform's routing and cost controls decide.
+        model_name = override if override != "auto" and cred.source != "platform" else cred.model
         if not model_name:
             raise LlmError("No AI model is available. Check your AI connection under Integrations.")
         model = litellm_model_id(cred.provider, model_name)

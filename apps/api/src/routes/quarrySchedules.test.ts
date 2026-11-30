@@ -30,7 +30,7 @@ const headers = { authorization: "Bearer tok" };
 const post = (url: string, payload: unknown) => app.inject({ method: "POST", url: `/v1${url}`, headers, payload: payload as object });
 const patch = (url: string, payload: unknown) => app.inject({ method: "PATCH", url: `/v1${url}`, headers, payload: payload as object });
 const del = (url: string) => app.inject({ method: "DELETE", url: `/v1${url}`, headers });
-const userOps = (table: string, op?: string) => h.user.log.filter((o) => o.table === table && (!op || o.op === op));
+const userOps = (table: string, op?: string) => h.admin.log.filter((o) => o.table === table && (!op || o.op === op)); // schedules are written with the service role after the checks
 
 let app: FastifyInstance;
 beforeEach(async () => {
@@ -42,7 +42,14 @@ beforeEach(async () => {
   h.active = 0;
   h.settings = {};
   h.rlsDenied = false;
-  h.admin = createSupabaseMock({ users: { tok: { id: "u1", email: "u@x.com" } } });
+  h.admin = createSupabaseMock({
+    users: { tok: { id: "u1", email: "u@x.com" } },
+    query: (op: QueryOp) => {
+      if (op.table !== "quarry_schedules") return undefined;
+      if (h.rlsDenied) return { error: { code: "42501", message: "row-level security" } };
+      return { data: { id: S, ...(op.payload as object) } };
+    },
+  });
   h.user = createSupabaseMock({
     rpc: (name) => (name === "can_write_project" ? { data: h.canWrite } : undefined),
     query: (op: QueryOp) => {

@@ -24,6 +24,9 @@ describe("isPrivateAddress", () => {
     "::ffff:a9fe:a9fe", // 169.254.169.254, hex form
     "64:ff9b::a00:1",
     "ff02::1",
+    "2002:7f00:1::1", // 6to4 of 127.0.0.1
+    "2001:0:4136:e378:8000:63bf:3fff:fdd2", // Teredo
+    "64:ff9b:1::1",
     "not-an-ip",
   ])("blocks %s", (ip) => {
     expect(isPrivateAddress(ip)).toBe(true);

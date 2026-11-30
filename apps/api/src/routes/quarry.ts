@@ -353,7 +353,9 @@ export const quarryRoutes: FastifyPluginAsync = async (app) => {
 
     // Claim the job first (only one approval can win), then take the credits, then queue.
     const budgets = { pageBudget: p.page_budget, targetLeads: p.target_leads };
-    if (!(await transition(admin, id, ["awaiting_approval"], { status: "queued", settings_snapshot: settings, budgets }))) {
+    // The snapshot is readable by the project's members, so it carries the limits and the customer-facing rate but NOT the operator's unit costs.
+    const { unitCosts: _operatorCosts, ...snapshot } = settings;
+    if (!(await transition(admin, id, ["awaiting_approval"], { status: "queued", settings_snapshot: snapshot, budgets }))) {
       return reply.code(409).send({ error: "wrong_state", message: "This search was already approved or changed." });
     }
     const release = () => transition(admin, id, ["queued"], { status: "awaiting_approval", settings_snapshot: null });

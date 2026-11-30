@@ -56,6 +56,9 @@ _BLOCKED_V6 = [
         "::/128",  # unspecified
         "::1/128",  # loopback
         "64:ff9b::/96",  # NAT64 (can reach v4 internals)
+        "64:ff9b:1::/48",  # local-use NAT64
+        "2002::/16",  # 6to4 (embeds an IPv4 address)
+        "2001::/32",  # Teredo (embeds an IPv4 address)
         "fc00::/7",  # unique-local
         "fe80::/10",  # link-local
         "ff00::/8",  # multicast

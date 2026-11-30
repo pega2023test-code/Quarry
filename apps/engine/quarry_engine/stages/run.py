@@ -65,12 +65,23 @@ _COST_KIND = {"http": "page_fetch", "browser": "browser_fetch", "apify": "apify_
 def frozen_settings(ctx: JobContext) -> dict[str, Any]:
     """The limits fixed when the plan was approved (the job's own budget can only have narrowed them)."""
     snap = ctx.job.get("settings_snapshot")
-    return {**DEFAULTS, **snap} if isinstance(snap, dict) else ctx.settings
+    if not isinstance(snap, dict):
+        return ctx.settings
+    # Unit costs are the operator's and are not stored where customers can read them: they come from the live settings.
+    return {**DEFAULTS, **snap, "unitCosts": ctx.settings["unitCosts"]}
 
 
 def make_run_handler(deps_factory: DepsFactory) -> Callable[[JobContext], Awaitable[None]]:
     async def handle(ctx: JobContext) -> None:
         try:
+            # Claim the run FIRST: only a job still `queued` may start (a cancel that landed meanwhile wins), and the credentials
+            # endpoint only serves jobs that are working, so the job must be `running` before any key is requested.
+            claimed = await ctx.db.update(
+                "quarry_jobs", {"status": "running", "started_at": datetime.now(UTC).isoformat()}, params=[("status", "eq.queued")]
+            )
+            if not claimed:
+                return
+            ctx.job = {**ctx.job, **claimed[0]}
             deps = await deps_factory(ctx)
             await run_job(ctx, deps)
         except CredentialError as exc:
@@ -100,7 +111,6 @@ async def run_job(ctx: JobContext, deps: RunDeps) -> None:
     if plan is None:
         await finalize_job(ctx, "failed", stop_reason="error", error_message="The approved plan could not be found.")
         return
-    await db.update_job({"status": "running", "started_at": datetime.now(UTC).isoformat()})
     llm = Llm(ctx.creds, ctx.costs, settings, **({"completer": deps.completer} if deps.completer else {}))
 
     page_budget = min(plan.page_budget, int(settings["maxPagesPerJob"]))

@@ -54,7 +54,8 @@ export async function startScheduledRun(deps: ScheduleDeps, schedule: QuarrySche
       status: "queued",
       use_case: plan.use_case ?? null,
       schedule_id: schedule.id,
-      settings_snapshot: settings,
+      // Readable by the project's members, so without the operator's unit costs (the engine reads those from the live settings).
+      settings_snapshot: (({ unitCosts: _costs, ...rest }) => rest)(settings),
       budgets: { pageBudget: est.pages, targetLeads: est.targetLeads },
     })
     .select("id")

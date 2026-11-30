@@ -8,8 +8,9 @@ import { enforceActorLimits } from "../userRateLimit.js";
 
 /**
  * Searches that repeat. A schedule is a copy of an approved plan plus a repeat pattern; the worker starts a new run when it is
- * due (reserving credits like any other run) and tells the person who set it up when it finishes. Rows are read and written as
- * the signed-in person: row-level security limits them to projects they can read, and writes to those they can write.
+ * due (reserving credits like any other run) and tells the person who set it up when it finishes. Reads run as the signed-in
+ * person (row-level security). Writes are made with the service role AFTER the checks here (write access, the plan's permission, the
+ * cap and the timing): the table has no write policy, so nobody can skip those checks by writing rows directly.
  */
 
 const uuid = z.string().uuid();
@@ -68,7 +69,7 @@ export const quarrySchedulesRoutes: FastifyPluginAsync = async (app) => {
 
     const { data: planRow } = await req.supabase.from("quarry_plans").select("plan").eq("id", job.current_plan_id).maybeSingle();
     if (!planRow) return notFound(reply);
-    const { data, error } = await req.supabase
+    const { data, error } = await createAdminClient()
       .from("quarry_schedules")
       .insert({
         project_id: projectId,
@@ -116,7 +117,7 @@ export const quarrySchedulesRoutes: FastifyPluginAsync = async (app) => {
     }
     if (timingChanged || input.active === true) patch.next_run_at = nextRunAt(t, new Date())!.toISOString();
     if (!Object.keys(patch).length) return { schedule: current };
-    const { data, error } = await req.supabase.from("quarry_schedules").update(patch).eq("id", id).select("*").single();
+    const { data, error } = await createAdminClient().from("quarry_schedules").update(patch).eq("id", id).eq("project_id", current.project_id).select("*").single();
     if (error) return fail(req, reply, error);
     return { schedule: data };
   });
@@ -127,7 +128,7 @@ export const quarrySchedulesRoutes: FastifyPluginAsync = async (app) => {
     const current = row as { id: string; project_id: string } | null;
     if (!current) return notFound(reply);
     if (!(await requireProjectWrite(req, reply, current.project_id))) return reply;
-    const { error } = await req.supabase.from("quarry_schedules").delete().eq("id", id);
+    const { error } = await createAdminClient().from("quarry_schedules").delete().eq("id", id).eq("project_id", current.project_id);
     if (error) return fail(req, reply, error);
     return { ok: true };
   });
