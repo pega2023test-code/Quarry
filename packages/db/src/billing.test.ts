@@ -1,5 +1,27 @@
 import { describe, expect, it, vi } from "vitest";
-import { canOrgSend, reserveMessageQuota, sendingBlock } from "./billing.js";
+import { canOrgSend, reserveMessageQuota, reserveQuarryCredits, sendingBlock, settleQuarryCredits } from "./billing.js";
+
+describe("Quarry credits", () => {
+  const rpcDb = (result: { data?: unknown; error?: unknown }) => ({ rpc: vi.fn(async () => result) });
+  it("asks the database for the job's amount and passes the answer through", async () => {
+    const db = rpcDb({ data: "exhausted" });
+    expect(await reserveQuarryCredits(db, "o1", "j1", 40)).toBe("exhausted");
+    expect(db.rpc).toHaveBeenCalledWith("reserve_quarry_credits", { p_org: "o1", p_job: "j1", p_amount: 40 });
+    expect(await reserveQuarryCredits(rpcDb({ data: "ok" }), "o1", "j1", 1)).toBe("ok");
+    expect(await reserveQuarryCredits(rpcDb({ data: "held" }), "o1", "j1", 1)).toBe("held");
+    expect(await reserveQuarryCredits(rpcDb({ data: "expired" }), "o1", "j1", 1)).toBe("expired");
+  });
+  it("a database error is never treated as a reservation", async () => {
+    await expect(reserveQuarryCredits(rpcDb({ error: new Error("down") }), "o1", "j1", 1)).rejects.toThrow("down");
+  });
+  it("settles and reports how many credits came back", async () => {
+    const db = rpcDb({ data: 25 });
+    expect(await settleQuarryCredits(db, "j1", 15)).toBe(25);
+    expect(db.rpc).toHaveBeenCalledWith("settle_quarry_credits", { p_job: "j1", p_used: 15 });
+    expect(await settleQuarryCredits(rpcDb({ data: null }), "j1", 0)).toBe(0);
+    await expect(settleQuarryCredits(rpcDb({ error: new Error("down") }), "j1", 0)).rejects.toThrow("down");
+  });
+});
 
 const NOW = Date.parse("2026-11-27T12:00:00Z");
 const future = "2026-12-01T00:00:00Z";

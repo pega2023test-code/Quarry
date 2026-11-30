@@ -74,6 +74,24 @@ export async function reserveMessageQuota(db: Db, orgId: string, messageId: stri
   return data === "held" ? "held" : data === "expired" ? "expired" : data === "exhausted" ? "exhausted" : "ok";
 }
 
+/**
+ * Quarry credits. Reserves `amount` credits for a job when its plan is approved. "ok" means they are reserved (asking
+ * again for the same job is safe and charges nothing more). Anything else means do not run the job. A database error is
+ * thrown, never treated as "ok".
+ */
+export async function reserveQuarryCredits(db: Db, orgId: string, jobId: string, amount: number): Promise<QuotaResult> {
+  const { data, error } = await db.rpc("reserve_quarry_credits", { p_org: orgId, p_job: jobId, p_amount: amount });
+  if (error) throw error;
+  return data === "held" ? "held" : data === "expired" ? "expired" : data === "exhausted" ? "exhausted" : "ok";
+}
+
+/** Ends a job's reservation: bills `used` (never more than was reserved) and returns the number of credits given back. */
+export async function settleQuarryCredits(db: Db, jobId: string, used: number): Promise<number> {
+  const { data, error } = await db.rpc("settle_quarry_credits", { p_job: jobId, p_used: used });
+  if (error) throw error;
+  return typeof data === "number" ? data : 0;
+}
+
 /** Gives the message back: it was counted but never reached the provider. Never throws (best effort, logged by the caller). */
 export async function refundMessageQuota(db: Db, messageId: string): Promise<boolean> {
   const { error } = await db.rpc("refund_message_quota", { p_message: messageId });
