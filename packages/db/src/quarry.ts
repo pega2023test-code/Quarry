@@ -43,6 +43,8 @@ export interface QuarryJobRow {
   leads_qualified: number;
   stop_reason: string | null;
   error_message: string | null;
+  /** A research search's written answer: { answer, citations: [{ n, url, quote }], caveats }. Null for lead searches. */
+  result: Record<string, unknown> | null;
   cancel_requested: boolean;
   created_at: string;
   started_at: string | null;

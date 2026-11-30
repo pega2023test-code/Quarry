@@ -27,6 +27,7 @@ from quarry_engine.search.providers import SearchProvider
 from quarry_engine.settings import DEFAULTS
 from quarry_engine.stages.deliver import deliver, seen_keys
 from quarry_engine.stages.extract import extract_page
+from quarry_engine.stages.research import synthesize_answer
 from quarry_engine.stages.verify import MxChecker, Resolver, VerifiedLead, check_emails, dns_mx_ok, is_stale, score_fit
 
 log = logging.getLogger("quarry.run")
@@ -139,6 +140,7 @@ async def run_job(ctx: JobContext, deps: RunDeps) -> None:
 
     # ---- fetch, extract, verify, deliver: batch by batch ----
     resolver = Resolver(use_case)
+    kept_qualified: list[VerifiedLead] = []  # for a research answer: the findings it is written from
     pages = leads_total = qualified_total = 0
     stop = "sources_exhausted"
     queue = list(candidates)
@@ -181,6 +183,7 @@ async def run_job(ctx: JobContext, deps: RunDeps) -> None:
         stored = await deliver(db, ctx.job_id, keep)
         leads_total += stored
         qualified_total += sum(1 for x in keep if x.qualified)
+        kept_qualified.extend(x for x in keep if x.qualified)
         await db.update_job({"pages_fetched": pages, "leads_found": leads_total, "leads_qualified": qualified_total})
         await ev.emit(
             "progress",
@@ -191,6 +194,10 @@ async def run_job(ctx: JobContext, deps: RunDeps) -> None:
     if stop == "sources_exhausted" and problem:
         stop = "search_failed"
     await db.update_job({"pages_fetched": pages, "leads_found": leads_total, "leads_qualified": qualified_total})
+    if use_case == "general_research" and stop != "cancelled":
+        await ev.emit("answer", "Writing the answer from what was found", force=True)
+        result = await synthesize_answer(llm, ctx.job.get("instruction") or plan.summary, kept_qualified)
+        await db.update_job({"result": result})
     await finalize_job(ctx, _stop_status(stop), stop_reason=stop)
 
 

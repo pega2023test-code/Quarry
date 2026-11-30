@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { CalendarClock, Download, Loader2, RefreshCw, Search, Send } from "lucide-react";
 import { apiFetch, errorMessage, rawApiFetch } from "@/lib/apiClient";
 import { toast } from "@/lib/toast";
-import { confidenceLabel, fitTone, formatCell, safeHref, STOP_REASON_LABEL, type JobView, type QuarryColumn, type QuarryLead } from "@/lib/quarry";
+import { answerParts, confidenceLabel, fitTone, formatCell, safeHref, STOP_REASON_LABEL, type JobView, type QuarryColumn, type QuarryLead } from "@/lib/quarry";
 import { downloadExport } from "@/lib/quarryExport";
 import { REPEAT_CHOICES } from "@/lib/quarrySchedule";
 import { useWorkspace } from "@/components/WorkspaceProvider";
@@ -172,6 +172,58 @@ export function ResultsView({ view }: { view: JobView }) {
           {job.status === "failed" && job.error_message && <p className="text-destructive-ink">{job.error_message}</p>}
         </CardContent>
       </Card>
+
+      {job.result && (
+        <Card>
+          <CardContent className="flex flex-col gap-3 p-5">
+            <h2 className="text-base font-semibold text-foreground">Answer</h2>
+            {job.result.answer ? (
+              <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">
+                {answerParts(job.result.answer).map((p, i) =>
+                  "cite" in p ? (
+                    <a key={i} href={`#source-${p.cite}`} className="align-super text-xs font-semibold text-primary-ink no-underline hover:underline" aria-label={`Source ${p.cite}`}>
+                      [{p.cite}]
+                    </a>
+                  ) : (
+                    <span key={i}>{p.text}</span>
+                  )
+                )}
+              </p>
+            ) : (
+              <p className="text-sm text-destructive-ink">We could not write the answer this time. The evidence found is listed below.</p>
+            )}
+            {job.result.caveats.length > 0 && (
+              <ul className="list-disc pl-5 text-xs text-muted-foreground">
+                {job.result.caveats.map((c, i) => (
+                  <li key={i}>{c}</li>
+                ))}
+              </ul>
+            )}
+            {job.result.citations.length > 0 && (
+              <ol className="flex flex-col gap-2 border-t border-border pt-3 text-xs">
+                {job.result.citations.map((c) => {
+                  const href = safeHref(c.url);
+                  return (
+                    <li key={c.n} id={`source-${c.n}`} className="flex gap-2">
+                      <span className="font-semibold text-foreground">[{c.n}]</span>
+                      <span className="min-w-0">
+                        {href ? (
+                          <a href={href} target="_blank" rel="noopener noreferrer nofollow" className="break-all text-primary-ink underline underline-offset-2">
+                            {c.url}
+                          </a>
+                        ) : (
+                          <span className="break-all">{c.url}</span>
+                        )}
+                        {c.quote && <blockquote className="mt-1 border-l-2 border-border pl-2 text-muted-foreground">&ldquo;{c.quote}&rdquo;</blockquote>}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-48 flex-1 sm:max-w-xs">

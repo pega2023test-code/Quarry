@@ -69,3 +69,14 @@ describe("repeat choices", () => {
     for (const c of REPEAT_CHOICES) expect((c.cron === null) !== (c.intervalHours === null)).toBe(true);
   });
 });
+
+import { answerParts } from "./quarry";
+describe("answers", () => {
+  it("splits citation markers from the text", () => {
+    expect(answerParts("Milk is cooled [1]. Small producers get 3 hours [2][10].")).toEqual([
+      { text: "Milk is cooled " }, { cite: 1 }, { text: ". Small producers get 3 hours " }, { cite: 2 }, { cite: 10 }, { text: "." },
+    ]);
+    expect(answerParts("No sources")).toEqual([{ text: "No sources" }]);
+    expect(answerParts("[1]")).toEqual([{ cite: 1 }]);
+  });
+});

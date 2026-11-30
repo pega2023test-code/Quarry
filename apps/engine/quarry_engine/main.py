@@ -33,11 +33,12 @@ async def run() -> None:
     _init_sentry(cfg.sentry_dsn)
 
     redis = aioredis.from_url(cfg.redis_url, decode_responses=True)  # type: ignore[no-untyped-call]
+    deps = make_production_deps(cfg, redis)
     engine = Engine(
         cfg,
         Rest(cfg.supabase_url, cfg.supabase_service_role_key),
         redis,
-        {UNDERSTAND_QUEUE: make_understand_handler(), RUN_QUEUE: make_run_handler(make_production_deps(cfg, redis))},
+        {UNDERSTAND_QUEUE: make_understand_handler(deps_factory=deps), RUN_QUEUE: make_run_handler(deps)},
     )
     health = HealthServer(cfg.port, lambda: engine.ready)
     await health.start()

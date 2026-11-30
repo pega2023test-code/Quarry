@@ -68,6 +68,15 @@ export interface QuarryJob {
   finished_at: string | null;
   budgets: { pageBudget?: number; targetLeads?: number };
   parent_job_id: string | null;
+  /** A research search's written answer; null for lead searches. */
+  result: QuarryAnswer | null;
+}
+
+export interface QuarryAnswer {
+  answer: string;
+  citations: { n: number; url: string; quote: string }[];
+  caveats: string[];
+  error?: boolean;
 }
 
 export interface JobView {
@@ -150,6 +159,19 @@ export function formatCell(value: unknown, type: ColumnType): string {
 export function confidenceLabel(c: number | null | undefined): string {
   if (c === null || c === undefined) return "Unknown";
   return c >= 0.8 ? "High" : c >= 0.5 ? "Medium" : "Low";
+}
+
+/** An answer split into plain text and its [n] citation markers, so each marker can link to its source. */
+export function answerParts(answer: string): ({ text: string } | { cite: number })[] {
+  const parts: ({ text: string } | { cite: number })[] = [];
+  let last = 0;
+  for (const m of answer.matchAll(/\[(\d{1,3})\]/g)) {
+    if (m.index! > last) parts.push({ text: answer.slice(last, m.index) });
+    parts.push({ cite: Number(m[1]) });
+    last = m.index! + m[0].length;
+  }
+  if (last < answer.length) parts.push({ text: answer.slice(last) });
+  return parts;
 }
 
 /** Only ever link to web addresses: a scraped value must not become a `javascript:` link. */

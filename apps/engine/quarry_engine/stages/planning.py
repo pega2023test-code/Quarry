@@ -16,6 +16,7 @@ from quarry_engine.llm import Completer, Llm, LlmError
 from quarry_engine.stages import clarify as clarify_stage
 from quarry_engine.stages.plan import build_plan
 from quarry_engine.stages.profile import profile as profile_stage
+from quarry_engine.stages.research import market_context
 from quarry_engine.stages.understand import understand as understand_stage
 
 NOT_ENABLED = "This kind of search is not switched on for your plan. Contact your administrator."
@@ -26,12 +27,12 @@ async def _fail(ctx: JobContext, message: str, stop_reason: str = "error") -> No
     await ctx.events.emit("error", message, level="error", force=True)
 
 
-def make_understand_handler(completer: Completer | None = None):  # type: ignore[no-untyped-def]
+def make_understand_handler(completer: Completer | None = None, deps_factory: Any = None):  # type: ignore[no-untyped-def]
     async def handle(ctx: JobContext) -> None:
         kwargs: dict[str, Any] = {"completer": completer} if completer else {}
         llm = Llm(ctx.creds, ctx.costs, ctx.settings, **kwargs)
         try:
-            await run_understanding(ctx, llm)
+            await run_understanding(ctx, llm, deps_factory)
         except (LlmError, CredentialError) as exc:
             # These carry plain words for the person (see llm.py and credentials.py).
             await _fail(ctx, str(exc))
@@ -56,7 +57,7 @@ async def _answered(ctx: JobContext) -> tuple[list[tuple[str, str]], int]:
     return qa, max((int(r["round"]) for r in rows), default=0)
 
 
-async def run_understanding(ctx: JobContext, llm: Llm) -> None:
+async def run_understanding(ctx: JobContext, llm: Llm, deps_factory: Any = None) -> None:
     db, ev = ctx.db, ctx.events
     brief_text = await _brief_text(ctx)
     if not brief_text.strip():
@@ -76,7 +77,16 @@ async def run_understanding(ctx: JobContext, llm: Llm) -> None:
     await db.update_job({"use_case": spec.use_case, "status": "planning"})
 
     await ev.emit("profile", "Building the ideal customer profile")
-    result = await profile_stage(llm, spec, market_context="")
+    context = ""
+    if ctx.settings["researchContextEnabled"] and deps_factory is not None:
+        # Optional background research, capped (5 pages, 3 searches). Failing to get it never stops the plan.
+        try:
+            context = await market_context(ctx, llm, await deps_factory(ctx), spec)
+            if context:
+                await ev.emit("profile", "Read a little market background first")
+        except CredentialError:
+            await ev.emit("profile", "Skipped the market background (no search key is connected)", level="warn")
+    result = await profile_stage(llm, spec, market_context=context)
     if await db.is_cancelled():
         return
     brief_id = ctx.job["brief_id"]
