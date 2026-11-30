@@ -15,8 +15,8 @@
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck",
     "db:migrate": "pnpm --filter @app/db migrate",
-    "test:engine": "uv run --project apps/engine pytest -q",
-    "lint:engine": "uv run --project apps/engine ruff check apps/engine && uv run --project apps/engine mypy --config-file apps/engine/pyproject.toml",
+    "test:engine": "uv run --directory apps/engine pytest -q",
+    "lint:engine": "uv run --directory apps/engine ruff check . && uv run --directory apps/engine mypy",
     "ci": "pnpm -r build && pnpm -r test && pnpm lint:engine && pnpm test:engine"
   },
   "devDependencies": {
