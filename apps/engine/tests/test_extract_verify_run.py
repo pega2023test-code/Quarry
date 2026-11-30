@@ -417,7 +417,9 @@ def ctx_parts(fake: FakeDb, plan: Plan, settings_over: dict[str, Any] | None = N
     return settings
 
 
-async def run(fake: FakeDb, search: Search, web: Web, fn: Any, settings: dict[str, Any], mx: Any = None) -> None:
+async def run(
+    fake: FakeDb, search: Search, web: Web, fn: Any, settings: dict[str, Any], mx: Any = None, enrichers: list[Any] | None = None
+) -> None:
     db, row = await JobDb.load(fake.rest(), JOB_A)
     creds = CredentialClient(
         "https://api.test",
@@ -442,7 +444,7 @@ async def run(fake: FakeDb, search: Search, web: Web, fn: Any, settings: dict[st
     async def always_mx(domain: str) -> bool:
         return True
 
-    deps = RunDeps(search=search, ladder=WebLadder(web), completer=Script(fn), mx=mx or always_mx)  # type: ignore[arg-type]
+    deps = RunDeps(search=search, ladder=WebLadder(web), completer=Script(fn), mx=mx or always_mx, enrichers=enrichers or [])  # type: ignore[arg-type]
 
     async def factory(c: JobContext) -> RunDeps:
         return deps

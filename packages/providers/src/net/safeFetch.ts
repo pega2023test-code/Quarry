@@ -132,6 +132,10 @@ export interface SafeFetchOptions {
   maxBytes?: number;
   timeoutMs?: number;
   maxRedirects?: number;
+  /** GET by default. A POST is never redirected (a redirect would resend the body somewhere the person did not name). */
+  method?: "GET" | "POST";
+  body?: string | Buffer;
+  headers?: Record<string, string>;
 }
 
 export interface SafeFetchResult {
@@ -141,15 +145,21 @@ export interface SafeFetchResult {
   body: Buffer;
 }
 
-const DEFAULTS: Required<SafeFetchOptions> = { maxBytes: 10 * 1024 * 1024, timeoutMs: 15_000, maxRedirects: 3 };
+const DEFAULTS = { maxBytes: 10 * 1024 * 1024, timeoutMs: 15_000, maxRedirects: 3 };
+type Resolved = Required<Pick<SafeFetchOptions, "maxBytes" | "timeoutMs" | "maxRedirects">> & SafeFetchOptions;
 
-function getOnce(url: URL, opts: Required<SafeFetchOptions>, deadline: number): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: Buffer }> {
+function getOnce(url: URL, opts: Resolved, deadline: number): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: Buffer }> {
   return new Promise((resolve, reject) => {
     const remaining = deadline - Date.now();
     if (remaining <= 0) return reject(new UnsafeUrlError("Request timed out"));
     const req = httpsRequest(
       url,
-      { method: "GET", lookup: guardedLookup as never, timeout: remaining, headers: { "user-agent": "App-Fetch/1.0", accept: "*/*" } },
+      {
+        method: opts.method ?? "GET",
+        lookup: guardedLookup as never,
+        timeout: remaining,
+        headers: { "user-agent": "App-Fetch/1.0", accept: "*/*", ...(opts.body !== undefined ? { "content-length": String(Buffer.byteLength(opts.body)) } : {}), ...opts.headers },
+      },
       (res) => {
         const declared = Number(res.headers["content-length"] ?? 0);
         if (declared > opts.maxBytes) {
@@ -173,11 +183,11 @@ function getOnce(url: URL, opts: Required<SafeFetchOptions>, deadline: number): 
     );
     req.on("timeout", () => req.destroy(new UnsafeUrlError("Request timed out")));
     req.on("error", reject);
-    req.end();
+    req.end(opts.body);
   });
 }
 
-/** GETs a user-supplied URL under the SSRF rules above. Throws UnsafeUrlError
+/** GETs (or POSTs to) a user-supplied URL under the SSRF rules above. Throws UnsafeUrlError
  * for a refused URL; network errors propagate as-is. A non-2xx response is
  * returned (ok: false), not thrown. */
 export async function safeFetch(rawUrl: string, options: SafeFetchOptions = {}): Promise<SafeFetchResult> {
@@ -186,7 +196,7 @@ export async function safeFetch(rawUrl: string, options: SafeFetchOptions = {}):
   let url = assertSafeUrlShape(rawUrl);
   for (let hop = 0; ; hop++) {
     const res = await getOnce(url, opts, deadline);
-    if (res.status >= 300 && res.status < 400 && res.headers.location) {
+    if ((opts.method ?? "GET") === "GET" && res.status >= 300 && res.status < 400 && res.headers.location) {
       if (hop >= opts.maxRedirects) throw new UnsafeUrlError("Too many redirects");
       url = assertSafeUrlShape(new URL(String(res.headers.location), url).toString());
       continue;

@@ -7,6 +7,8 @@ import { runConnectionHealthTick } from "./connectionHealth.js";
 import { runConnectionAlertTick } from "./connectionAlerts.js";
 import { runAiCatalogSyncTick } from "./aiCatalogSync.js";
 import { runBillingAlertTick } from "./pushBilling.js";
+import { runQuarryScheduleTick } from "./quarrySchedules.js";
+import { runQuarryAlertTick } from "./quarryAlerts.js";
 import { recordTick, startHealthServer } from "./healthServer.js";
 
 const log = pino({
@@ -37,6 +39,9 @@ async function main() {
       await runConnectionAlertTick(log).catch((err) => log.error({ err }, "connection alert tick failed"));
       await runAiCatalogSyncTick(log).catch((err) => log.error({ err }, "ai catalog sync tick failed"));
       await runBillingAlertTick(log).catch((err) => log.error({ err }, "billing alert tick failed"));
+      // Start due scheduled searches first, then tell people about searches that have just finished.
+      await runQuarryScheduleTick(log).catch((err) => log.error({ err }, "quarry schedule tick failed"));
+      await runQuarryAlertTick(log).catch((err) => log.error({ err }, "quarry alert tick failed"));
       recordTick();
     },
     { connection: getRedisConnection() }
@@ -46,7 +51,7 @@ async function main() {
     reportIfExhausted(job, err);
   });
 
-  log.info("Worker started: tick every 5 min (connection health, connection alerts, AI model catalog, billing alerts)");
+  log.info("Worker started: tick every 5 min (connection health, connection alerts, AI model catalog, billing alerts, scheduled searches, search alerts)");
 
   const shutdown = async () => {
     log.info("Shutting down...");

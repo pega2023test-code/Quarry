@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Building2, CreditCard, LayoutDashboard, Palette, Settings, ShieldCheck, SlidersHorizontal, Search } from "lucide-react";
+import { Building2, CalendarClock, CreditCard, LayoutDashboard, Palette, Settings, ShieldCheck, SlidersHorizontal, Search } from "lucide-react";
 
 /** The app's pages, grouped as in the sidebar. Also gives each page its title icon (PageTitle). Add your own pages here. */
 export interface NavItem {
@@ -16,6 +16,7 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
       { href: "/quarry", label: "Quarry", sublabel: "Find leads and answers", icon: Search },
+      { href: "/quarry/schedules", label: "Schedules", sublabel: "Repeating searches", icon: CalendarClock },
     ],
   },
   {

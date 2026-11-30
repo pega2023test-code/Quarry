@@ -69,3 +69,11 @@ describe("safeFetch", () => {
     await expect(assertPublicHost("[::1]")).rejects.toBeInstanceOf(UnsafeUrlError);
   });
 });
+
+describe("safeFetch with a body", () => {
+  it("applies the same address rules to a POST", async () => {
+    await expect(safeFetch("https://10.0.0.5/hook", { method: "POST", body: "{}" })).rejects.toBeInstanceOf(UnsafeUrlError);
+    await expect(safeFetch("http://example.com/hook", { method: "POST", body: "{}" })).rejects.toBeInstanceOf(UnsafeUrlError);
+    await expect(safeFetch("https://169.254.169.254/latest", { method: "POST", body: "x", headers: { a: "b" } })).rejects.toBeInstanceOf(UnsafeUrlError);
+  });
+});

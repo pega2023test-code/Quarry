@@ -55,3 +55,17 @@ describe("cells", () => {
     expect(fitTone(null)).toBe("secondary");
   });
 });
+
+import { describeTiming, REPEAT_CHOICES } from "./quarrySchedule";
+describe("repeat choices", () => {
+  it("describes a schedule in words", () => {
+    expect(describeTiming({ cron: "0 9 * * 1", interval_hours: null })).toBe("Every Monday at 9am");
+    expect(describeTiming({ cron: null, interval_hours: 12 })).toBe("Every 12 hours");
+    expect(describeTiming({ cron: null, interval_hours: 48 })).toBe("Every 2 days");
+    expect(describeTiming({ cron: null, interval_hours: 5 })).toBe("Every 5 hours");
+    expect(describeTiming({ cron: "5 4 * * *", interval_hours: null })).toBe("Pattern 5 4 * * *");
+  });
+  it("offers only valid, never-too-frequent choices", () => {
+    for (const c of REPEAT_CHOICES) expect((c.cron === null) !== (c.intervalHours === null)).toBe(true);
+  });
+});

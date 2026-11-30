@@ -127,6 +127,21 @@ def clean_lead(raw: _ExtractedLead, columns: list[Column], page: Page, page_text
     return LeadRecord(fields=out) if out else None
 
 
+USE_CASE_HINT = {
+    "company_leads": "Return companies or organizations that match the target profile.",
+    "decision_makers": (
+        "Return PEOPLE: an individual's full name and their role, as listed on the page (leadership, team, about, directors, "
+        "owner or contact pages). Name the company they work at. Do NOT return any email address or phone number: a person's "
+        "contact details are not taken from web pages."
+    ),
+    "buyer_requirements": (
+        "Return individual buying requirements: tenders, RFQs, buy requests, project postings. Give what is wanted, who wants it, "
+        "any quantity or value stated, and dates (posted and deadline) as YYYY-MM-DD when the page states them. Skip closed or expired items."
+    ),
+    "general_research": "Return findings that help answer the research question, one finding per record.",
+}
+
+
 async def extract_page(llm: Llm, plan: Plan, page: Page) -> list[LeadRecord]:
     cols = [c for c in plan.columns if not c.from_enrichment]
     col_text = "\n".join(f"- {c.key} ({c.type}){' REQUIRED' if c.required else ''}: {c.label}. {c.description}" for c in cols)

@@ -21,6 +21,7 @@ import { pushRoutes } from "./routes/push.js";
 import { engineInternalRoutes } from "./routes/engineInternal.js";
 import { quarryRoutes } from "./routes/quarry.js";
 import { quarrySettingsRoutes } from "./routes/quarrySettings.js";
+import { quarrySchedulesRoutes } from "./routes/quarrySchedules.js";
 import { welcomeRoutes } from "./routes/welcome.js";
 import { passwordRoutes } from "./routes/password.js";
 
@@ -247,6 +248,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       await api.register(pushRoutes);
       await api.register(quarryRoutes);
       await api.register(quarrySettingsRoutes);
+      await api.register(quarrySchedulesRoutes);
       await api.register(welcomeRoutes);
       await api.register(passwordRoutes);
     },

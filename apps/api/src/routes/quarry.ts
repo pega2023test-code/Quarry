@@ -2,6 +2,7 @@ import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { createAdminClient, getOrgBilling, selectAll, holdOrgSends, reserveQuarryCredits, settleQuarryCredits, type QuarryJobRow, type QuarryPlanRow } from "@app/db";
 import { estimatePlan } from "@app/core";
+import { safeFetch, UnsafeUrlError } from "@app/providers";
 import { requireProjectWrite } from "../authz.js";
 import { buildTable, toCsv, toXlsx, type ExportColumn, type ExportLead } from "../quarry/exportFile.js";
 import { loadQuarrySettings } from "../quarry/settings.js";
@@ -51,7 +52,12 @@ const leadsQuery = listQuery.extend({
   q: z.string().trim().max(100).optional(),
   sort: z.enum(["fit", "newest"]).default("fit"),
 });
-const exportInput = z.object({ kind: z.enum(["csv", "xlsx"]) });
+const exportInput = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("csv") }),
+  z.object({ kind: z.literal("xlsx") }),
+  z.object({ kind: z.literal("webhook"), url: z.string().trim().url().max(500) }),
+]);
+const MAX_WEBHOOK_ROWS = 2000;
 const MAX_EXPORT_ROWS = 10_000;
 const eventsQuery = z.object({ after: z.coerce.number().int().min(0).default(0), limit: z.coerce.number().int().min(1).max(200).default(100) });
 
@@ -182,14 +188,23 @@ export const quarryRoutes: FastifyPluginAsync = async (app) => {
     return { leads: leads.map((l) => ({ ...l, sources: sources[l.id] ?? {} })), total: count ?? 0 };
   });
 
-  // ---- export: a file with every value and where it came from. Reading rights are enough (a viewer may download what they can see) ----
+  // ---- export: a file (or a web address) with every value and where it came from ----
+  // A file needs only reading rights (a viewer may download what they can see). Sending results to a web address sends data
+  // out of the product, so it needs write access, the plan's permission, and only goes to a public https address.
   app.post("/quarry/jobs/:id/exports", async (req, reply) => {
     const { id } = z.object({ id: uuid }).parse(req.params);
-    const { kind } = exportInput.parse(req.body);
+    const input = exportInput.parse(req.body);
     const { job, error } = await readJob(req, id);
     if (error) return fail(req, reply, error, "read job");
     if (!job) return notFound(reply);
-    if (!(await enforceActorLimits(req, reply, [{ action: "quarry_export", actor: `user:${req.userId}`, max: 30, windowSeconds: 3600 }]))) return reply;
+    const admin = createAdminClient();
+    const isWebhook = input.kind === "webhook";
+    if (isWebhook) {
+      if (!(await requireProjectWrite(req, reply, job.project_id))) return reply;
+      const settings = await loadQuarrySettings(admin, job.org_id, job.project_id);
+      if (!settings.webhookExportAllowed) return reply.code(403).send({ error: "not_allowed", message: "Sending results to a web address is not switched on for your plan." });
+    }
+    if (!(await enforceActorLimits(req, reply, [{ action: isWebhook ? "quarry_webhook" : "quarry_export", actor: `user:${req.userId}`, max: isWebhook ? 10 : 30, windowSeconds: 3600 }]))) return reply;
 
     const { data: planRow } = job.current_plan_id ? await req.supabase.from("quarry_plans").select("plan").eq("id", job.current_plan_id).maybeSingle() : { data: null };
     const columns = (((planRow as { plan?: { columns?: ExportColumn[] } } | null)?.plan?.columns) ?? []).map((c) => ({ key: c.key, label: c.label }));
@@ -197,7 +212,7 @@ export const quarryRoutes: FastifyPluginAsync = async (app) => {
     try {
       rows = await selectAll(
         (from, to) => req.supabase.from("quarry_leads").select("id, fields, fit_score, fit_reason, qualified").eq("job_id", id).order("fit_score", { ascending: false, nullsFirst: false }).order("id", { ascending: true }).range(from, to),
-        { max: MAX_EXPORT_ROWS }
+        { max: isWebhook ? MAX_WEBHOOK_ROWS : MAX_EXPORT_ROWS }
       );
     } catch (err) {
       return fail(req, reply, err, "export leads");
@@ -211,15 +226,36 @@ export const quarryRoutes: FastifyPluginAsync = async (app) => {
         sourcesByLead.set(s.lead_id, m);
       }
     }
-    const table = buildTable(columns, rows.map((r) => ({ ...r, sources: sourcesByLead.get(r.id) ?? {} })));
-    const file = kind === "csv" ? toCsv(table) : await toXlsx(table);
+    const leads: ExportLead[] = rows.map((r) => ({ ...r, sources: sourcesByLead.get(r.id) ?? {} }));
 
-    // A record of who exported what, for the audit trail. A failure to write it must not stop the download.
-    const { error: logErr } = await createAdminClient().from("quarry_exports").insert({ job_id: id, kind, status: "ready", row_count: rows.length, created_by: req.userId });
-    if (logErr) req.log.warn({ err: logErr, jobId: id }, "could not record the export");
+    const record = async (kind: string, url: string | null) => {
+      // A record of who exported what, for the audit trail. A failure to write it must not stop the export. A web address is
+      // recorded by host only: the full address may carry a secret.
+      const { error: logErr } = await admin.from("quarry_exports").insert({ job_id: id, kind, status: "ready", url, row_count: rows.length, created_by: req.userId });
+      if (logErr) req.log.warn({ err: logErr, jobId: id }, "could not record the export");
+    };
 
-    reply.header("Content-Type", kind === "csv" ? "text/csv; charset=utf-8" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-    reply.header("Content-Disposition", `attachment; filename="quarry-${id.slice(0, 8)}.${kind}"`);
+    if (input.kind === "webhook") {
+      const payload = JSON.stringify({ job_id: id, exported_at: new Date().toISOString(), columns, leads: leads.map((l) => ({ fit_score: l.fit_score, fit_reason: l.fit_reason, qualified: l.qualified, fields: l.fields, sources: l.sources })) });
+      let target: URL;
+      try {
+        target = new URL(input.url);
+        const res = await safeFetch(input.url, { method: "POST", body: payload, headers: { "content-type": "application/json" }, timeoutMs: 15_000, maxBytes: 64 * 1024 });
+        if (!res.ok) return reply.code(502).send({ error: "webhook_rejected", message: `That address did not accept the results (it answered ${res.status}).` });
+      } catch (err) {
+        if (err instanceof UnsafeUrlError) return reply.code(400).send({ error: "unsafe_url", message: "That address cannot be used. It must be a public https address." });
+        req.log.warn({ err, jobId: id }, "webhook export failed");
+        return reply.code(502).send({ error: "webhook_unreachable", message: "We couldn't reach that address. Check it and try again." });
+      }
+      await record("webhook", target.host);
+      return { ok: true, sent: leads.length };
+    }
+
+    const table = buildTable(columns, leads);
+    const file = input.kind === "csv" ? toCsv(table) : await toXlsx(table);
+    await record(input.kind, null);
+    reply.header("Content-Type", input.kind === "csv" ? "text/csv; charset=utf-8" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    reply.header("Content-Disposition", `attachment; filename="quarry-${id.slice(0, 8)}.${input.kind}"`);
     reply.header("Cache-Control", "no-store");
     return reply.send(file);
   });

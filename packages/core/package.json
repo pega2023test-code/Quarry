@@ -6,7 +6,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "scripts": {
-    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/index.js --packages=external --sourcemap && tsc -p tsconfig.json --emitDeclarationOnly --outDir dist",
+    "build": "esbuild src/index.ts src/quarrySchedule.ts --bundle --platform=node --format=esm --target=node20 --outdir=dist --packages=external --sourcemap && tsc -p tsconfig.json --emitDeclarationOnly --outDir dist",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
@@ -14,5 +14,18 @@
     "esbuild": "^0.24.0",
     "typescript": "^5.6.3",
     "vitest": "^2.1.4"
+  },
+  "dependencies": {
+    "cron-parser": "4.9.0"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./schedule": {
+      "types": "./dist/quarrySchedule.d.ts",
+      "import": "./dist/quarrySchedule.js"
+    }
   }
 }

@@ -24,9 +24,23 @@ const h = vi.hoisted(() => ({
   leads: [] as unknown[],
   sources: [] as unknown[],
   rpcs: [] as string[],
+  webhook: { ok: true, status: 200 } as { ok: boolean; status: number } | "unsafe" | "down",
+  webhookCalls: [] as { url: string; body: string; method: string }[],
 }));
 
 vi.mock("@app/db", async (orig) => ({ ...(await orig<typeof import("@app/db")>()), createAdminClient: () => h.admin, createAnonClient: () => h.user }));
+vi.mock("@app/providers", async (orig) => {
+  const real = await orig<typeof import("@app/providers")>();
+  return {
+    ...real,
+    safeFetch: async (url: string, opts: { method: string; body: string }) => {
+      h.webhookCalls.push({ url, body: opts.body, method: opts.method });
+      if (h.webhook === "unsafe") throw new real.UnsafeUrlError("private");
+      if (h.webhook === "down") throw new Error("ECONNREFUSED 10.0.0.9");
+      return { ...h.webhook, contentType: null, body: Buffer.alloc(0) };
+    },
+  };
+});
 vi.mock("../quarryQueue.js", () => ({
   UNDERSTAND_QUEUE: "quarry-understand",
   RUN_QUEUE: "quarry-run",
@@ -84,6 +98,8 @@ beforeEach(async () => {
   h.billing = { balance: 3 };
   h.leads = [];
   h.sources = [];
+  h.webhook = { ok: true, status: 200 };
+  h.webhookCalls = [];
   h.admin = createSupabaseMock({
     users: { tok: { id: "u1", email: "u@x.com" } },
     rpc: (name) => (name === "reserve_quarry_credits" ? { data: h.quota } : name === "settle_quarry_credits" ? { data: 5 } : undefined),
@@ -407,5 +423,53 @@ describe("exporting", () => {
 
   it("only offers the kinds it can make", async () => {
     expect((await post(`/v1/quarry/jobs/${J}/exports`, { kind: "pdf" })).statusCode).toBe(400);
+  });
+});
+
+describe("sending results to a web address", () => {
+  const url = "https://hooks.example.com/abc?token=secret-token";
+  beforeEach(() => {
+    h.leads = [{ id: "L1", fields: { company_name: "Acme" }, fit_score: 90, fit_reason: "good", qualified: true }];
+    h.sources = [{ lead_id: "L1", field: "company_name", url: "https://acme.test/about", evidence: "e", confidence: 0.9 }];
+  });
+
+  it("posts the leads with their sources, and records only the host", async () => {
+    const res = await post(`/v1/quarry/jobs/${J}/exports`, { kind: "webhook", url });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ ok: true, sent: 1 });
+    expect(h.webhookCalls[0]!.method).toBe("POST");
+    const sent = JSON.parse(h.webhookCalls[0]!.body);
+    expect(sent.leads[0]).toMatchObject({ fit_score: 90, fields: { company_name: "Acme" }, sources: { company_name: [{ url: "https://acme.test/about" }] } });
+    const logged = adminOps("quarry_exports", "insert")[0]!.payload as { url: string; kind: string };
+    expect(logged).toMatchObject({ kind: "webhook", url: "hooks.example.com" });
+    expect(JSON.stringify(logged)).not.toContain("secret-token");
+  });
+
+  it("needs write access and the plan's permission", async () => {
+    h.canWrite = false;
+    expect((await post(`/v1/quarry/jobs/${J}/exports`, { kind: "webhook", url })).statusCode).toBe(403);
+    h.canWrite = true;
+    h.settings = { webhookExportAllowed: false };
+    const res = await post(`/v1/quarry/jobs/${J}/exports`, { kind: "webhook", url });
+    expect(res.statusCode).toBe(403);
+    expect(res.json().message).toMatch(/not switched on/);
+    expect(h.webhookCalls).toHaveLength(0);
+  });
+
+  it("refuses private or non-https addresses, and says plainly when the address fails", async () => {
+    expect((await post(`/v1/quarry/jobs/${J}/exports`, { kind: "webhook", url: "not a url" })).statusCode).toBe(400);
+    h.webhook = "unsafe";
+    const unsafe = await post(`/v1/quarry/jobs/${J}/exports`, { kind: "webhook", url: "https://10.0.0.5/x" });
+    expect(unsafe.statusCode).toBe(400);
+    expect(unsafe.json().message).toMatch(/public https address/);
+    h.webhook = { ok: false, status: 500 };
+    const rejected = await post(`/v1/quarry/jobs/${J}/exports`, { kind: "webhook", url });
+    expect(rejected.statusCode).toBe(502);
+    expect(rejected.json().message).toContain("answered 500");
+    h.webhook = "down";
+    const down = await post(`/v1/quarry/jobs/${J}/exports`, { kind: "webhook", url });
+    expect(down.statusCode).toBe(502);
+    expect(down.body).not.toMatch(/ECONNREFUSED|10\.0\.0\.9/);
+    expect(adminOps("quarry_exports", "insert")).toHaveLength(0);
   });
 });

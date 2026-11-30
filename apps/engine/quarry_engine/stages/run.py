@@ -11,12 +11,13 @@ import asyncio
 import logging
 import math
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
 from quarry_engine.credentials import CredentialError
+from quarry_engine.enrich.base import EnrichmentProvider, enrich_record, enrichment_columns
 from quarry_engine.fetch.ladder import FetchFailure, Ladder, Page
 from quarry_engine.jobctl import JobContext, finalize_job
 from quarry_engine.llm import Completer, Llm, LlmError
@@ -50,6 +51,8 @@ class RunDeps:
     ladder: Ladder
     completer: Completer | None = None
     mx: MxChecker = dns_mx_ok
+    # Data providers that may fill an individual's contact fields (the only place those come from).
+    enrichers: list[EnrichmentProvider] = field(default_factory=list)
     # A summary of the page budget kind of cost to record per backend.
 
 
@@ -139,7 +142,8 @@ async def run_job(ctx: JobContext, deps: RunDeps) -> None:
     pages = leads_total = qualified_total = 0
     stop = "sources_exhausted"
     queue = list(candidates)
-    email_cols = [c.key for c in plan.columns if c.type == "email" and not c.from_enrichment]
+    email_cols = [c.key for c in plan.columns if c.type == "email"]
+    wanted = enrichment_columns(plan)
 
     while queue:
         if await db.is_cancelled():
@@ -165,6 +169,8 @@ async def run_job(ctx: JobContext, deps: RunDeps) -> None:
                 lead, is_new = resolver.add(record)
                 if lead is not None and is_new:
                     fresh.append(lead)
+        if wanted and deps.enrichers:
+            await _enrich(ctx, deps, fresh, wanted)
         fresh = await _verify(ctx, deps, llm, plan, fresh, email_cols, settings, threshold)
 
         # Never deliver more qualified leads than this job may bill for.
@@ -186,6 +192,14 @@ async def run_job(ctx: JobContext, deps: RunDeps) -> None:
         stop = "search_failed"
     await db.update_job({"pages_fetched": pages, "leads_found": leads_total, "leads_qualified": qualified_total})
     await finalize_job(ctx, _stop_status(stop), stop_reason=stop)
+
+
+async def _enrich(ctx: JobContext, deps: RunDeps, leads: list[VerifiedLead], wanted: list[str]) -> None:
+    async def count(provider: str) -> None:
+        await ctx.costs.record("enrichment_call", 1, provider)
+
+    for lead in leads:
+        lead.record = await enrich_record(lead.record, wanted, deps.enrichers, count)
 
 
 async def _read_page(ctx: JobContext, deps: RunDeps, llm: Llm, plan: Plan, cand: Candidate) -> list[LeadRecord]:

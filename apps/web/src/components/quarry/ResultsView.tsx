@@ -1,11 +1,13 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Download, Loader2, RefreshCw, Search } from "lucide-react";
+import { CalendarClock, Download, Loader2, RefreshCw, Search, Send } from "lucide-react";
 import { apiFetch, errorMessage, rawApiFetch } from "@/lib/apiClient";
 import { toast } from "@/lib/toast";
 import { confidenceLabel, fitTone, formatCell, safeHref, STOP_REASON_LABEL, type JobView, type QuarryColumn, type QuarryLead } from "@/lib/quarry";
 import { downloadExport } from "@/lib/quarryExport";
+import { REPEAT_CHOICES } from "@/lib/quarrySchedule";
+import { useWorkspace } from "@/components/WorkspaceProvider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -63,9 +65,12 @@ export function ResultsView({ view }: { view: JobView }) {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [exporting, setExporting] = useState<string | null>(null);
-  const [refining, setRefining] = useState(false);
   const [instruction, setInstruction] = useState("");
   const [busy, setBusy] = useState(false);
+  const { pid } = useWorkspace();
+  const [panel, setPanel] = useState<"refine" | "schedule" | "webhook" | null>(null);
+  const [repeat, setRepeat] = useState(REPEAT_CHOICES[0]!.id);
+  const [hook, setHook] = useState("");
 
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -119,6 +124,38 @@ export function ResultsView({ view }: { view: JobView }) {
     }
   }
 
+  async function schedule() {
+    const choice = REPEAT_CHOICES.find((c) => c.id === repeat)!;
+    setBusy(true);
+    try {
+      await apiFetch(`/v1/projects/${pid}/quarry/schedules`, {
+        method: "POST",
+        body: JSON.stringify({ jobId: job.id, ...(choice.cron ? { cron: choice.cron } : { intervalHours: choice.intervalHours }) }),
+        notify: "Scheduled. We will alert you when each run finishes.",
+      });
+      setPanel(null);
+      router.push("/quarry/schedules");
+    } catch {
+      // apiFetch already showed the reason.
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendToAddress() {
+    setBusy(true);
+    try {
+      const r = await apiFetch<{ sent: number }>(`/v1/quarry/jobs/${job.id}/exports`, { method: "POST", body: JSON.stringify({ kind: "webhook", url: hook.trim() }), notify: false });
+      toast.success(`Sent ${r.sent} lead${r.sent === 1 ? "" : "s"}`);
+      setPanel(null);
+      setHook("");
+    } catch {
+      // apiFetch already showed the reason.
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const stop = job.stop_reason ? STOP_REASON_LABEL[job.stop_reason] : null;
 
   return (
@@ -156,13 +193,19 @@ export function ResultsView({ view }: { view: JobView }) {
           <Button variant="outline" size="sm" onClick={() => doExport("xlsx")} disabled={exporting !== null || total === 0}>
             {exporting === "xlsx" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Excel
           </Button>
-          <Button variant="outline" size="sm" onClick={() => setRefining((r) => !r)}>
+          <Button variant="outline" size="sm" onClick={() => setPanel((p) => (p === "webhook" ? null : "webhook"))} disabled={total === 0}>
+            <Send className="h-4 w-4" /> Send
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => setPanel((p) => (p === "schedule" ? null : "schedule"))} disabled={job.status !== "completed" && job.status !== "partial"}>
+            <CalendarClock className="h-4 w-4" /> Schedule
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => setPanel((p) => (p === "refine" ? null : "refine"))}>
             <RefreshCw className="h-4 w-4" /> Refine
           </Button>
         </div>
       </div>
 
-      {refining && (
+      {panel === "refine" && (
         <Card>
           <CardContent className="flex flex-col gap-3 p-5">
             <label htmlFor="refine" className="text-sm font-medium text-foreground">
@@ -172,6 +215,46 @@ export function ResultsView({ view }: { view: JobView }) {
             <div>
               <Button onClick={refine} disabled={busy || instruction.trim().length < 3}>
                 {busy && <Loader2 className="h-4 w-4 animate-spin" />} Start refined search
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {panel === "schedule" && (
+        <Card>
+          <CardContent className="flex flex-col gap-3 p-5">
+            <label htmlFor="repeat" className="text-sm font-medium text-foreground">
+              Repeat this search
+            </label>
+            <select id="repeat" value={repeat} onChange={(e) => setRepeat(e.target.value)} className="h-9 max-w-sm rounded-md border border-input bg-background px-2 text-sm">
+              {REPEAT_CHOICES.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-muted-foreground">Each run uses credits like any search, only brings leads you do not already have, and you get an alert when it finishes.</p>
+            <div>
+              <Button onClick={schedule} disabled={busy || !pid}>
+                {busy && <Loader2 className="h-4 w-4 animate-spin" />} Schedule
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {panel === "webhook" && (
+        <Card>
+          <CardContent className="flex flex-col gap-3 p-5">
+            <label htmlFor="hook" className="text-sm font-medium text-foreground">
+              Send these results to a web address
+            </label>
+            <Input id="hook" type="url" placeholder="https://example.com/your-webhook" value={hook} onChange={(e) => setHook(e.target.value)} />
+            <p className="text-xs text-muted-foreground">We post the leads and where each value came from, as JSON, to that address. It must be a public https address. Up to 2,000 leads are sent.</p>
+            <div>
+              <Button onClick={sendToAddress} disabled={busy || !/^https:\/\//i.test(hook.trim())}>
+                {busy && <Loader2 className="h-4 w-4 animate-spin" />} Send
               </Button>
             </div>
           </CardContent>
