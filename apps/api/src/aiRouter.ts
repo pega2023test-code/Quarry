@@ -69,13 +69,13 @@ export interface AiConnection {
  * are shared across every project in the org (migration
  * 0041_connections_org_scoped.sql), so this is keyed by org, not project.
  */
-export async function getAiConnections(supabase: any, orgId: string): Promise<AiConnection[]> {
+export async function getAiConnections(supabase: any, orgId: string, opts: { ownOnly?: boolean } = {}): Promise<AiConnection[]> {
   const { data: conns } = await supabase.from("provider_connections").select("*").eq("org_id", orgId).eq("kind", "ai").eq("status", "connected");
   const own = ((conns as any[]) ?? []).map((conn) => ({
     provider: conn.provider,
     credentials: JSON.parse(decryptCredentials(rowToEnvelope(conn), masterKey())),
   }));
-  if (own.length) return own;
+  if (own.length || opts.ownOnly) return own;
   // Nothing of their own: the platform's AI, if the platform offers it and this organization still has
   // allowance this month (set in the platform console). A customer's own AI always comes first.
   try {

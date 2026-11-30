@@ -1,0 +1,186 @@
+/**
+ * Quarry's settings cascade: platform → plan → org → project → job.
+ *
+ * The platform level sets values freely (they replace the built-in defaults). Every level below can only NARROW a limit
+ * (a project cannot exceed its plan's page cap), switch a permission off, or pick among what the level above allows.
+ * Pricing keys are the operator's: only the platform and the plan may set them.
+ *
+ * The same rules are implemented in Python (apps/engine/quarry_engine/settings.py). Both are tested against
+ * shared/quarry-settings-fixtures.json, so they cannot drift.
+ */
+
+export const SETTINGS_SCOPES = ["platform", "plan", "org", "project", "job"] as const;
+export type SettingsScope = (typeof SETTINGS_SCOPES)[number];
+
+export interface UnitCosts {
+  pageFetch: number;
+  browserFetch: number;
+  searchCall: number;
+  apifyCall: number;
+  enrichmentCall: number;
+  llmInputPer1k: number;
+  llmOutputPer1k: number;
+}
+
+export interface QuarrySettings {
+  maxPagesPerJob: number;
+  maxConcurrentJobs: number;
+  maxLeadsPerJob: number;
+  maxJobMinutes: number;
+  enabledUseCases: string[];
+  fetchBackends: string[];
+  searchProvider: string;
+  modelStrong: string;
+  modelFast: string;
+  creditsPerQualifiedLead: number;
+  minCreditsPerJob: number;
+  unitCosts: UnitCosts;
+  qualifiedScoreThreshold: number;
+  freshnessCutoffDays: number;
+  defaultGeography: string;
+  /** null = no restriction; [] = nothing allowed. */
+  domainAllow: string[] | null;
+  domainDeny: string[];
+  retentionDays: number;
+  schedulingAllowed: boolean;
+  webhookExportAllowed: boolean;
+  researchContextEnabled: boolean;
+}
+
+export const QUARRY_DEFAULTS: QuarrySettings = {
+  maxPagesPerJob: 100,
+  maxConcurrentJobs: 2,
+  maxLeadsPerJob: 100,
+  maxJobMinutes: 30,
+  enabledUseCases: ["company_leads", "decision_makers", "buyer_requirements", "general_research"],
+  fetchBackends: ["http", "browser"],
+  searchProvider: "serper",
+  modelStrong: "auto",
+  modelFast: "auto",
+  creditsPerQualifiedLead: 1,
+  minCreditsPerJob: 5,
+  unitCosts: { pageFetch: 0.02, browserFetch: 0.1, searchCall: 0.2, apifyCall: 1.0, enrichmentCall: 1.0, llmInputPer1k: 0.02, llmOutputPer1k: 0.08 },
+  qualifiedScoreThreshold: 60,
+  freshnessCutoffDays: 365,
+  defaultGeography: "India",
+  domainAllow: null,
+  domainDeny: [],
+  retentionDays: 90,
+  schedulingAllowed: true,
+  webhookExportAllowed: true,
+  researchContextEnabled: false,
+};
+
+type Rule =
+  | { rule: "min"; type: "int"; max?: number }
+  | { rule: "max"; type: "int"; max: number }
+  | { rule: "and" }
+  | { rule: "intersect" }
+  | { rule: "union" }
+  | { rule: "pref" }
+  | { rule: "locked-number" }
+  | { rule: "locked-costs" };
+
+const RULES: Record<keyof QuarrySettings, Rule> = {
+  maxPagesPerJob: { rule: "min", type: "int" },
+  maxConcurrentJobs: { rule: "min", type: "int" },
+  maxLeadsPerJob: { rule: "min", type: "int" },
+  maxJobMinutes: { rule: "min", type: "int" },
+  enabledUseCases: { rule: "intersect" },
+  fetchBackends: { rule: "intersect" },
+  searchProvider: { rule: "pref" },
+  modelStrong: { rule: "pref" },
+  modelFast: { rule: "pref" },
+  creditsPerQualifiedLead: { rule: "locked-number" },
+  minCreditsPerJob: { rule: "locked-number" },
+  unitCosts: { rule: "locked-costs" },
+  qualifiedScoreThreshold: { rule: "max", type: "int", max: 100 },
+  freshnessCutoffDays: { rule: "min", type: "int" },
+  defaultGeography: { rule: "pref" },
+  domainAllow: { rule: "intersect" },
+  domainDeny: { rule: "union" },
+  retentionDays: { rule: "min", type: "int" },
+  schedulingAllowed: { rule: "and" },
+  webhookExportAllowed: { rule: "and" },
+  researchContextEnabled: { rule: "and" },
+};
+
+export interface SettingsLevel {
+  scope: SettingsScope;
+  settings: Record<string, unknown> | null | undefined;
+}
+
+const isInt = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
+const isNonNegNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
+const isStrList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
+const isStr = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
+
+/** Applies one level on top of the settings so far. Values that are not valid for their key are ignored. */
+function applyLevel(cur: Record<string, unknown>, level: SettingsLevel): void {
+  const incoming = level.settings;
+  if (!incoming || typeof incoming !== "object") return;
+  const top = level.scope === "platform";
+  const mayPrice = level.scope === "platform" || level.scope === "plan";
+
+  for (const key of Object.keys(RULES) as (keyof QuarrySettings)[]) {
+    if (!(key in incoming)) continue;
+    const v = (incoming as Record<string, unknown>)[key];
+    const r = RULES[key];
+    const before = cur[key];
+
+    switch (r.rule) {
+      case "min":
+      case "max": {
+        if (!isInt(v) || (r.max !== undefined && v > r.max)) break;
+        if (top) cur[key] = v;
+        else cur[key] = r.rule === "min" ? Math.min(before as number, v) : Math.max(before as number, v);
+        break;
+      }
+      case "and": {
+        if (typeof v !== "boolean") break;
+        cur[key] = top ? v : (before as boolean) && v;
+        break;
+      }
+      case "intersect": {
+        if (!isStrList(v) && !(v === null && key === "domainAllow")) break;
+        if (v === null) {
+          if (top) cur[key] = null;
+          break;
+        }
+        if (top || before === null) cur[key] = [...v];
+        else cur[key] = (before as string[]).filter((x) => v.includes(x));
+        break;
+      }
+      case "union": {
+        if (!isStrList(v)) break;
+        cur[key] = top ? [...v] : [...new Set([...(before as string[]), ...v])];
+        break;
+      }
+      case "pref": {
+        if (isStr(v)) cur[key] = v;
+        break;
+      }
+      case "locked-number": {
+        if (mayPrice && isNonNegNumber(v)) cur[key] = v;
+        break;
+      }
+      case "locked-costs": {
+        if (!mayPrice || !v || typeof v !== "object" || Array.isArray(v)) break;
+        const next = { ...(before as Record<string, number>) };
+        for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+          if (k in next && isNonNegNumber(val)) next[k] = val;
+        }
+        cur[key] = next;
+        break;
+      }
+    }
+  }
+}
+
+/** The settings a job runs with, from the levels that exist (any order; they are applied platform → job). */
+export function resolveQuarrySettings(levels: SettingsLevel[]): QuarrySettings {
+  const cur = structuredClone(QUARRY_DEFAULTS) as unknown as Record<string, unknown>;
+  const ordered = [...levels].sort((a, b) => SETTINGS_SCOPES.indexOf(a.scope) - SETTINGS_SCOPES.indexOf(b.scope));
+  for (const level of ordered) applyLevel(cur, level);
+  return cur as unknown as QuarrySettings;
+}

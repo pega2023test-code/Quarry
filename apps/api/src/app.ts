@@ -19,6 +19,7 @@ import { inviteRoutes, publicInviteRoutes } from "./routes/invites.js";
 import { projectAccessRoutes } from "./routes/projectAccess.js";
 import { pushRoutes } from "./routes/push.js";
 import { askAiRoutes } from "./routes/askAi.js";
+import { engineInternalRoutes } from "./routes/engineInternal.js";
 import { welcomeRoutes } from "./routes/welcome.js";
 import { passwordRoutes } from "./routes/password.js";
 
@@ -122,6 +123,10 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Big JSON lists (leads, templates, activity) shrink to a fraction on the wire. Registered after the error envelope,
   // which needs to see the plain text body first.
   await app.register(compress, { threshold: 1024, encodings: ["br", "gzip"] });
+
+  // The engine's internal routes. Registered BEFORE the CORS plugin on purpose: a plugin only covers routes registered after
+  // it, so these never answer a browser's cross-origin request (they are for the engine, not for a web page).
+  await app.register(engineInternalRoutes);
 
   // Keeps the raw request body on req.rawBody (needed to verify signed callbacks) and accepts form-encoded bodies
   // (the payment gateway's callback format).

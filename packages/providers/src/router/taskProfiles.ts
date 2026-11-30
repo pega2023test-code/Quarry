@@ -1,4 +1,4 @@
-export type TaskType = "template_generate" | "template_rewrite" | "insights" | "image_generate" | "copilot_chat" | "reply_classify";
+export type TaskType = "template_generate" | "template_rewrite" | "insights" | "image_generate" | "copilot_chat" | "reply_classify" | "quarry_strong" | "quarry_fast";
 
 export interface TaskProfile {
   outputModality: "text" | "image";
@@ -20,5 +20,9 @@ export const TASK_PROFILES: Record<TaskType, TaskProfile> = {
   copilot_chat: { outputModality: "text", minQualityTier: 2, minContextLength: 16000, requiresJsonMode: false },
   // A short, structured yes/no-shaped classification of an inbound reply —
   // the cheapest tier reads one email fine, no need to pay frontier prices.
+  // Quarry: understanding a brief and planning a search is the part worth a strong model...
+  quarry_strong: { outputModality: "text", minQualityTier: 3, minContextLength: 32000, requiresJsonMode: true },
+  // ...while classifying and extracting fields from many pages wants the cheapest model that reads a page well.
+  quarry_fast: { outputModality: "text", minQualityTier: 1, minContextLength: 16000, requiresJsonMode: true },
   reply_classify: { outputModality: "text", minQualityTier: 1, minContextLength: 2000, requiresJsonMode: true },
 };

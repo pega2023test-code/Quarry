@@ -30,6 +30,7 @@ services:
       - { key: VAPID_PRIVATE_KEY, sync: false }
       - { key: VAPID_SUBJECT, sync: false } # optional: https:// or mailto: address
       - { key: SENTRY_DSN, sync: false } # optional: error reporting is a no-op until set
+      - { key: ENGINE_INTERNAL_TOKEN, sync: false } # shared with quarry-engine: lets the engine ask for a job's keys
 
   - type: web
     name: app-worker
@@ -58,3 +59,25 @@ services:
       - { key: VAPID_PRIVATE_KEY, sync: false }
       - { key: VAPID_SUBJECT, sync: false }
       - { key: SENTRY_DSN, sync: false }
+
+  # Quarry's research engine (Python + headless Chromium). Chromium does not fit a free plan, and the worker above must also be on a
+  # paid plan so scheduled searches do not sleep. Add NETWORK egress rules (block private ranges and 169.254.169.254) on this host
+  # as a second layer behind the engine's own address checks.
+  - type: web
+    name: quarry-engine
+    runtime: docker
+    plan: standard
+    region: oregon
+    dockerfilePath: ./apps/engine/Dockerfile
+    dockerContext: ./apps/engine
+    healthCheckPath: /health
+    envVars:
+      - { key: LOG_LEVEL, value: INFO }
+      - { key: ENGINE_CONCURRENCY, value: "2" }
+      - { key: SUPABASE_URL, sync: false }
+      - { key: SUPABASE_SERVICE_ROLE_KEY, sync: false }
+      - { key: REDIS_URL, sync: false }
+      - { key: API_INTERNAL_URL, sync: false } # the API's own address, e.g. https://app-api.onrender.com
+      - { key: ENGINE_INTERNAL_TOKEN, sync: false } # same value as on app-api
+      - { key: WEB_PUBLIC_URL, sync: false } # for the crawler's user agent (QuarryBot/1.0 (+<url>/bot))
+      - { key: SENTRY_DSN, sync: false } # optional

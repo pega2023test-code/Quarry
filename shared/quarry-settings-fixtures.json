@@ -1,0 +1,174 @@
+{
+  "_comment": "Shared by the TypeScript resolver (packages/core/src/quarrySettings.test.ts) and the Python resolver (apps/engine/tests/test_settings.py). Change a rule in one language and these cases fail in the other until both agree.",
+  "defaults": {
+    "maxPagesPerJob": 100,
+    "maxConcurrentJobs": 2,
+    "maxLeadsPerJob": 100,
+    "maxJobMinutes": 30,
+    "enabledUseCases": ["company_leads", "decision_makers", "buyer_requirements", "general_research"],
+    "fetchBackends": ["http", "browser"],
+    "searchProvider": "serper",
+    "modelStrong": "auto",
+    "modelFast": "auto",
+    "creditsPerQualifiedLead": 1,
+    "minCreditsPerJob": 5,
+    "unitCosts": {
+      "pageFetch": 0.02,
+      "browserFetch": 0.1,
+      "searchCall": 0.2,
+      "apifyCall": 1.0,
+      "enrichmentCall": 1.0,
+      "llmInputPer1k": 0.02,
+      "llmOutputPer1k": 0.08
+    },
+    "qualifiedScoreThreshold": 60,
+    "freshnessCutoffDays": 365,
+    "defaultGeography": "India",
+    "domainAllow": null,
+    "domainDeny": [],
+    "retentionDays": 90,
+    "schedulingAllowed": true,
+    "webhookExportAllowed": true,
+    "researchContextEnabled": false
+  },
+  "cases": [
+    {
+      "name": "no levels gives the defaults",
+      "levels": [],
+      "expect": { "maxPagesPerJob": 100, "fetchBackends": ["http", "browser"], "searchProvider": "serper", "domainAllow": null }
+    },
+    {
+      "name": "the platform may set a limit freely, every level below can only lower it",
+      "levels": [
+        { "scope": "platform", "settings": { "maxPagesPerJob": 500 } },
+        { "scope": "plan", "settings": { "maxPagesPerJob": 200 } },
+        { "scope": "org", "settings": { "maxPagesPerJob": 300 } },
+        { "scope": "project", "settings": { "maxPagesPerJob": 150 } },
+        { "scope": "job", "settings": { "maxPagesPerJob": 400 } }
+      ],
+      "expect": { "maxPagesPerJob": 150 }
+    },
+    {
+      "name": "a plan cannot raise the platform limit",
+      "levels": [
+        { "scope": "platform", "settings": { "maxLeadsPerJob": 50 } },
+        { "scope": "plan", "settings": { "maxLeadsPerJob": 1000 } }
+      ],
+      "expect": { "maxLeadsPerJob": 50 }
+    },
+    {
+      "name": "the qualified threshold can only be raised",
+      "levels": [
+        { "scope": "platform", "settings": { "qualifiedScoreThreshold": 70 } },
+        { "scope": "plan", "settings": { "qualifiedScoreThreshold": 50 } },
+        { "scope": "org", "settings": { "qualifiedScoreThreshold": 80 } },
+        { "scope": "project", "settings": { "qualifiedScoreThreshold": 60 } }
+      ],
+      "expect": { "qualifiedScoreThreshold": 80 }
+    },
+    {
+      "name": "lists narrow by intersection, keeping the parent's order",
+      "levels": [
+        { "scope": "platform", "settings": { "fetchBackends": ["http", "browser", "apify"] } },
+        { "scope": "plan", "settings": { "fetchBackends": ["http", "apify"] } },
+        { "scope": "org", "settings": { "fetchBackends": ["browser", "apify"] } }
+      ],
+      "expect": { "fetchBackends": ["apify"] }
+    },
+    {
+      "name": "an organization cannot switch on a backend the platform has not",
+      "levels": [{ "scope": "org", "settings": { "fetchBackends": ["http", "browser", "apify"] } }],
+      "expect": { "fetchBackends": ["http", "browser"] }
+    },
+    {
+      "name": "enabled use cases narrow",
+      "levels": [{ "scope": "org", "settings": { "enabledUseCases": ["company_leads"] } }],
+      "expect": { "enabledUseCases": ["company_leads"] }
+    },
+    {
+      "name": "a permission can only be switched off",
+      "levels": [
+        { "scope": "platform", "settings": { "schedulingAllowed": true } },
+        { "scope": "plan", "settings": { "schedulingAllowed": false } },
+        { "scope": "org", "settings": { "schedulingAllowed": true } }
+      ],
+      "expect": { "schedulingAllowed": false }
+    },
+    {
+      "name": "domain allow lists intersect, deny lists add up",
+      "levels": [
+        { "scope": "platform", "settings": { "domainDeny": ["x.com"] } },
+        { "scope": "plan", "settings": { "domainAllow": ["a.com", "b.com"] } },
+        { "scope": "org", "settings": { "domainAllow": ["b.com", "c.com"], "domainDeny": ["y.com", "x.com"] } }
+      ],
+      "expect": { "domainAllow": ["b.com"], "domainDeny": ["x.com", "y.com"] }
+    },
+    {
+      "name": "an empty allow list means nothing is allowed, not everything",
+      "levels": [
+        { "scope": "plan", "settings": { "domainAllow": ["a.com"] } },
+        { "scope": "org", "settings": { "domainAllow": [] } }
+      ],
+      "expect": { "domainAllow": [] }
+    },
+    {
+      "name": "pricing is set by the platform and the plan only",
+      "levels": [
+        { "scope": "platform", "settings": { "unitCosts": { "pageFetch": 0.05 }, "minCreditsPerJob": 10 } },
+        { "scope": "plan", "settings": { "creditsPerQualifiedLead": 3 } },
+        { "scope": "org", "settings": { "creditsPerQualifiedLead": 0, "unitCosts": { "pageFetch": 0 } } },
+        { "scope": "project", "settings": { "minCreditsPerJob": 0 } },
+        { "scope": "job", "settings": { "creditsPerQualifiedLead": 0 } }
+      ],
+      "expect": {
+        "creditsPerQualifiedLead": 3,
+        "minCreditsPerJob": 10,
+        "unitCosts": { "pageFetch": 0.05, "browserFetch": 0.1, "searchCall": 0.2, "apifyCall": 1.0, "enrichmentCall": 1.0, "llmInputPer1k": 0.02, "llmOutputPer1k": 0.08 }
+      }
+    },
+    {
+      "name": "preferences: the most specific level wins",
+      "levels": [
+        { "scope": "platform", "settings": { "searchProvider": "brave" } },
+        { "scope": "org", "settings": { "defaultGeography": "United Arab Emirates" } },
+        { "scope": "project", "settings": { "searchProvider": "serper" } },
+        { "scope": "job", "settings": { "modelStrong": "claude-sonnet" } }
+      ],
+      "expect": { "searchProvider": "serper", "defaultGeography": "United Arab Emirates", "modelStrong": "claude-sonnet", "modelFast": "auto" }
+    },
+    {
+      "name": "retention only shortens",
+      "levels": [
+        { "scope": "platform", "settings": { "retentionDays": 365 } },
+        { "scope": "org", "settings": { "retentionDays": 30 } },
+        { "scope": "project", "settings": { "retentionDays": 90 } }
+      ],
+      "expect": { "retentionDays": 30 }
+    },
+    {
+      "name": "wrong types, out-of-range values and unknown keys are ignored",
+      "levels": [
+        { "scope": "org", "settings": { "maxPagesPerJob": "lots", "maxLeadsPerJob": 12.5, "maxConcurrentJobs": -1, "maxJobMinutes": null, "foo": 1 } },
+        { "scope": "project", "settings": { "qualifiedScoreThreshold": 150, "schedulingAllowed": "yes", "fetchBackends": "http", "searchProvider": 5 } }
+      ],
+      "expect": { "maxPagesPerJob": 100, "maxLeadsPerJob": 100, "maxConcurrentJobs": 2, "maxJobMinutes": 30, "qualifiedScoreThreshold": 60, "schedulingAllowed": true, "fetchBackends": ["http", "browser"], "searchProvider": "serper" },
+      "absent": ["foo"]
+    },
+    {
+      "name": "levels are applied in cascade order whatever order they are given in",
+      "levels": [
+        { "scope": "project", "settings": { "maxPagesPerJob": 40 } },
+        { "scope": "platform", "settings": { "maxPagesPerJob": 60 } }
+      ],
+      "expect": { "maxPagesPerJob": 40 }
+    },
+    {
+      "name": "a missing level (null settings) changes nothing",
+      "levels": [
+        { "scope": "plan", "settings": null },
+        { "scope": "org", "settings": { "maxPagesPerJob": 20 } }
+      ],
+      "expect": { "maxPagesPerJob": 20 }
+    }
+  ]
+}
