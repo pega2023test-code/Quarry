@@ -35,7 +35,12 @@ def test_same_leads_per_page_as_the_shared_fixture() -> None:
 @pytest.mark.parametrize("case", ESTIMATES["cases"], ids=[c["name"] for c in ESTIMATES["cases"]])
 def test_estimate_matches_the_shared_fixture(case: dict) -> None:
     e = estimate_plan({**DEFAULTS, **case["settings"]}, case["input"].get("pageBudget"), case["input"].get("targetLeads"))
-    assert {"pages": e.pages, "targetLeads": e.target_leads, "expectedLeads": e.expected_leads, "estimatedCredits": e.estimated_credits} == case["expect"]
+    assert {
+        "pages": e.pages,
+        "targetLeads": e.target_leads,
+        "expectedLeads": e.expected_leads,
+        "estimatedCredits": e.estimated_credits,
+    } == case["expect"]
 
 
 # ---------- llm helpers ----------
@@ -71,33 +76,81 @@ class Script:
         return Completion(text=text, input_tokens=1000, output_tokens=200)
 
 
-SPEC = {"use_case": "company_leads", "user_profile": "A dairy equipment maker", "offer": "milk chillers", "goal": "find distributors", "geography": [], "filters": [], "exclusions": [], "unknowns": []}
+SPEC = {
+    "use_case": "company_leads",
+    "user_profile": "A dairy equipment maker",
+    "offer": "milk chillers",
+    "goal": "find distributors",
+    "geography": [],
+    "filters": [],
+    "exclusions": [],
+    "unknowns": [],
+}
 PROFILE = {
-    "icp": {"summary": "Regional dairy cooperatives", "industries": ["dairy"], "company_size": "50-500", "geography": ["India"], "buyer_roles": ["Procurement head"], "signals": ["runs chilling centres"], "exclusions": []},
-    "segments": [{"id": "Dairy Co-ops!", "name": "Dairy cooperatives", "reason": "They buy chillers in bulk"}, {"id": "dairy co-ops!", "name": "Private dairies", "reason": "Expanding capacity"}],
+    "icp": {
+        "summary": "Regional dairy cooperatives",
+        "industries": ["dairy"],
+        "company_size": "50-500",
+        "geography": ["India"],
+        "buyer_roles": ["Procurement head"],
+        "signals": ["runs chilling centres"],
+        "exclusions": [],
+    },
+    "segments": [
+        {"id": "Dairy Co-ops!", "name": "Dairy cooperatives", "reason": "They buy chillers in bulk"},
+        {"id": "dairy co-ops!", "name": "Private dairies", "reason": "Expanding capacity"},
+    ],
 }
 PLAN = {
     "summary": "We will search dairy cooperatives in India.",
-    "columns": [{"key": "company_name", "label": "Company"}, {"key": "chilling_capacity", "label": "Capacity", "type": "number", "description": "Litres per day"}],
+    "columns": [
+        {"key": "company_name", "label": "Company"},
+        {"key": "chilling_capacity", "label": "Capacity", "type": "number", "description": "Litres per day"},
+    ],
     "queries": ["dairy cooperatives India milk chilling centre", "dairy cooperatives India milk chilling centre", "  amul  union list  "],
-    "source_strategy": {"approach": "Directories first", "source_types": ["directories"], "directories": [], "include_domains": [], "exclude_domains": [], "notes": ""},
+    "source_strategy": {
+        "approach": "Directories first",
+        "source_types": ["directories"],
+        "directories": [],
+        "include_domains": [],
+        "exclude_domains": [],
+        "notes": "",
+    },
     "assumptions": ["Chillers are bought per centre"],
 }
 
 
 def credential_client() -> CredentialClient:
     def handler(req: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"provider": "anthropic", "source": "org", "credentials": {"apiKey": "sk-secret"}, "model": "claude-x"})
+        return httpx.Response(
+            200, json={"provider": "anthropic", "source": "org", "credentials": {"apiKey": "sk-secret"}, "model": "claude-x"}
+        )
 
     return CredentialClient("https://api.test", "t", JOB_A, httpx.AsyncClient(transport=httpx.MockTransport(handler)))
 
 
 async def make_ctx(fake: FakeDb, settings: dict[str, Any] | None = None, **job_over: Any) -> JobContext:
     fake.add("quarry_jobs", job_row(JOB_A, ORG_A, PROJ_A, **{"status": "understanding", "instruction": None, **job_over}))
-    fake.add("quarry_briefs", {"id": fake.tables["quarry_jobs"][0]["brief_id"], "org_id": ORG_A, "project_id": PROJ_A, "text": "I make milk chillers; find me dairy distributors"})
+    fake.add(
+        "quarry_briefs",
+        {
+            "id": fake.tables["quarry_jobs"][0]["brief_id"],
+            "org_id": ORG_A,
+            "project_id": PROJ_A,
+            "text": "I make milk chillers; find me dairy distributors",
+        },
+    )
     db, row = await JobDb.load(fake.rest(), JOB_A)
     s = settings or dict(DEFAULTS)
-    return JobContext(cfg=Config.from_env(ENV), db=db, job=row, settings=s, events=EventWriter(db), costs=CostRecorder(db, s["unitCosts"]), creds=credential_client())
+    return JobContext(
+        cfg=Config.from_env(ENV),
+        db=db,
+        job=row,
+        settings=s,
+        events=EventWriter(db),
+        costs=CostRecorder(db, s["unitCosts"]),
+        creds=credential_client(),
+    )
 
 
 async def test_a_clear_brief_goes_straight_to_a_plan_awaiting_approval() -> None:
@@ -142,7 +195,18 @@ async def test_after_answers_the_plan_is_made_and_no_third_round_is_asked() -> N
     fake = FakeDb()
     ctx = await make_ctx(fake, clarify_round=1)
     qid = "q1"
-    fake.add("quarry_questions", {"id": qid, "job_id": JOB_A, "org_id": ORG_A, "project_id": PROJ_A, "round": 1, "question": "Which region?", "answer": "Only Gujarat"})
+    fake.add(
+        "quarry_questions",
+        {
+            "id": qid,
+            "job_id": JOB_A,
+            "org_id": ORG_A,
+            "project_id": PROJ_A,
+            "round": 1,
+            "question": "Which region?",
+            "answer": "Only Gujarat",
+        },
+    )
     script = Script([{**SPEC, "unknowns": ["region"]}, PROFILE, {"questions": []}, PLAN])
     await make_understand_handler(script)(ctx)
     assert fake.tables["quarry_jobs"][0]["status"] == "awaiting_approval"
@@ -153,7 +217,10 @@ async def test_round_two_is_the_last() -> None:
     fake = FakeDb()
     ctx = await make_ctx(fake)
     for rnd in (1, 2):
-        fake.add("quarry_questions", {"job_id": JOB_A, "org_id": ORG_A, "project_id": PROJ_A, "round": rnd, "question": f"R{rnd}?", "answer": "ok"})
+        fake.add(
+            "quarry_questions",
+            {"job_id": JOB_A, "org_id": ORG_A, "project_id": PROJ_A, "round": rnd, "question": f"R{rnd}?", "answer": "ok"},
+        )
     script = Script([{**SPEC, "unknowns": ["still open"]}, PROFILE, PLAN])
     await make_understand_handler(script)(ctx)
     assert fake.tables["quarry_jobs"][0]["status"] == "awaiting_approval"
@@ -196,7 +263,9 @@ async def test_a_provider_failure_is_plain_words() -> None:
 async def test_a_missing_ai_key_says_so() -> None:
     fake = FakeDb()
     ctx = await make_ctx(fake)
-    ctx.creds = CredentialClient("https://api.test", "t", JOB_A, httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(404))))
+    ctx.creds = CredentialClient(
+        "https://api.test", "t", JOB_A, httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(404)))
+    )
     await make_understand_handler(Script([]))(ctx)
     assert "No AI key is connected" in fake.tables["quarry_jobs"][0]["error_message"]
 
@@ -204,14 +273,21 @@ async def test_a_missing_ai_key_says_so() -> None:
 async def test_replanning_creates_the_next_version() -> None:
     fake = FakeDb()
     ctx = await make_ctx(fake)
-    fake.add("quarry_plans", {"id": "old", "job_id": JOB_A, "org_id": ORG_A, "project_id": PROJ_A, "version": 3, "plan": {}, "estimated_credits": 1})
+    fake.add(
+        "quarry_plans",
+        {"id": "old", "job_id": JOB_A, "org_id": ORG_A, "project_id": PROJ_A, "version": 3, "plan": {}, "estimated_credits": 1},
+    )
     await make_understand_handler(Script([SPEC, PROFILE, PLAN]))(ctx)
     assert sorted(p["version"] for p in fake.tables["quarry_plans"]) == [3, 4]
 
 
 # ---------- plan helpers ----------
 def test_required_columns_lead_and_a_persons_contact_fields_are_enrichment_only() -> None:
-    cols = [Column(key="work_email", label="Email", type="email"), Column(key="company_name", label="Company"), Column(key="industry", label="Industry")]
+    cols = [
+        Column(key="work_email", label="Email", type="email"),
+        Column(key="company_name", label="Company"),
+        Column(key="industry", label="Industry"),
+    ]
     out = finish_columns("decision_makers", cols)
     assert [c.key for c in out][:3] == ["person_name", "job_title", "company_name"]
     assert next(c for c in out if c.key == "work_email").from_enrichment is True

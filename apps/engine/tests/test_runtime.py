@@ -20,8 +20,12 @@ from quarry_engine.worker import RUN_QUEUE, UNDERSTAND_QUEUE, Engine
 from .fakes import JOB_A, ORG_A, PROJ_A, FakeDb, job_row
 
 ENV = {
-    "SUPABASE_URL": "https://x.supabase.co/", "SUPABASE_SERVICE_ROLE_KEY": "k", "REDIS_URL": "redis://r",
-    "API_INTERNAL_URL": "https://api.test/", "ENGINE_INTERNAL_TOKEN": "t", "WEB_PUBLIC_URL": "https://quarry.test/",
+    "SUPABASE_URL": "https://x.supabase.co/",
+    "SUPABASE_SERVICE_ROLE_KEY": "k",
+    "REDIS_URL": "redis://r",
+    "API_INTERNAL_URL": "https://api.test/",
+    "ENGINE_INTERNAL_TOKEN": "t",
+    "WEB_PUBLIC_URL": "https://quarry.test/",
 }
 
 
@@ -41,8 +45,18 @@ def test_config_reads_the_environment_and_names_what_is_missing() -> None:
 async def ctx_for(fake: FakeDb, **job_over: object) -> JobContext:
     fake.add("quarry_jobs", job_row(JOB_A, ORG_A, PROJ_A, **job_over))
     db, row = await JobDb.load(fake.rest(), JOB_A)
-    creds = CredentialClient("https://api.test", "t", JOB_A, httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(404))))
-    return JobContext(cfg=Config.from_env(ENV), db=db, job=row, settings=dict(DEFAULTS), events=EventWriter(db), costs=CostRecorder(db, DEFAULTS["unitCosts"]), creds=creds)
+    creds = CredentialClient(
+        "https://api.test", "t", JOB_A, httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(404)))
+    )
+    return JobContext(
+        cfg=Config.from_env(ENV),
+        db=db,
+        job=row,
+        settings=dict(DEFAULTS),
+        events=EventWriter(db),
+        costs=CostRecorder(db, DEFAULTS["unitCosts"]),
+        creds=creds,
+    )
 
 
 def test_sanitize_hides_secrets_and_cuts_long_values() -> None:
@@ -115,7 +129,9 @@ async def test_credentials_are_fetched_once_cached_in_memory_and_never_printed()
 
     def handler(req: httpx.Request) -> httpx.Response:
         calls.append(req)
-        return httpx.Response(200, json={"provider": "anthropic", "source": "org", "credentials": {"apiKey": "sk-ant-secret"}, "model": "claude-x"})
+        return httpx.Response(
+            200, json={"provider": "anthropic", "source": "org", "credentials": {"apiKey": "sk-ant-secret"}, "model": "claude-x"}
+        )
 
     c = CredentialClient("https://api.test/", "engine-token", JOB_A, httpx.AsyncClient(transport=httpx.MockTransport(handler)))
     cred = await c.get("llm", role="strong")
@@ -136,7 +152,12 @@ async def test_credential_failures_are_plain_words() -> None:
         await c404.get("llm")
     with pytest.raises(CredentialError, match="search key"):
         await c404.get("search")
-    c500 = CredentialClient("https://api.test", "t", JOB_A, httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(500, text="stack trace here"))))
+    c500 = CredentialClient(
+        "https://api.test",
+        "t",
+        JOB_A,
+        httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(500, text="stack trace here"))),
+    )
     with pytest.raises(CredentialError) as err:
         await c500.get("llm")
     assert "stack trace" not in str(err.value)
@@ -155,6 +176,7 @@ async def test_health_server_answers_root_and_health() -> None:
     srv = HealthServer(0, lambda: ready[0], host="127.0.0.1")
     await srv.start()
     try:
+
         async def get(path: str) -> tuple[int, dict]:
             r, w = await asyncio.open_connection("127.0.0.1", srv.port)
             w.write(f"GET {path} HTTP/1.1\r\nHost: x\r\n\r\n".encode())

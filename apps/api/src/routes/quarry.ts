@@ -1,8 +1,9 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { createAdminClient, getOrgBilling, holdOrgSends, reserveQuarryCredits, settleQuarryCredits, type QuarryJobRow, type QuarryPlanRow } from "@app/db";
+import { createAdminClient, getOrgBilling, selectAll, holdOrgSends, reserveQuarryCredits, settleQuarryCredits, type QuarryJobRow, type QuarryPlanRow } from "@app/db";
 import { estimatePlan } from "@app/core";
 import { requireProjectWrite } from "../authz.js";
+import { buildTable, toCsv, toXlsx, type ExportColumn, type ExportLead } from "../quarry/exportFile.js";
 import { loadQuarrySettings } from "../quarry/settings.js";
 import { enqueueQuarry, RUN_QUEUE, UNDERSTAND_QUEUE } from "../quarryQueue.js";
 import { enforceActorLimits } from "../userRateLimit.js";
@@ -50,6 +51,8 @@ const leadsQuery = listQuery.extend({
   q: z.string().trim().max(100).optional(),
   sort: z.enum(["fit", "newest"]).default("fit"),
 });
+const exportInput = z.object({ kind: z.enum(["csv", "xlsx"]) });
+const MAX_EXPORT_ROWS = 10_000;
 const eventsQuery = z.object({ after: z.coerce.number().int().min(0).default(0), limit: z.coerce.number().int().min(1).max(200).default(100) });
 
 const FINISHED = ["completed", "partial", "failed", "cancelled"];
@@ -177,6 +180,48 @@ export const quarryRoutes: FastifyPluginAsync = async (app) => {
       }
     }
     return { leads: leads.map((l) => ({ ...l, sources: sources[l.id] ?? {} })), total: count ?? 0 };
+  });
+
+  // ---- export: a file with every value and where it came from. Reading rights are enough (a viewer may download what they can see) ----
+  app.post("/quarry/jobs/:id/exports", async (req, reply) => {
+    const { id } = z.object({ id: uuid }).parse(req.params);
+    const { kind } = exportInput.parse(req.body);
+    const { job, error } = await readJob(req, id);
+    if (error) return fail(req, reply, error, "read job");
+    if (!job) return notFound(reply);
+    if (!(await enforceActorLimits(req, reply, [{ action: "quarry_export", actor: `user:${req.userId}`, max: 30, windowSeconds: 3600 }]))) return reply;
+
+    const { data: planRow } = job.current_plan_id ? await req.supabase.from("quarry_plans").select("plan").eq("id", job.current_plan_id).maybeSingle() : { data: null };
+    const columns = (((planRow as { plan?: { columns?: ExportColumn[] } } | null)?.plan?.columns) ?? []).map((c) => ({ key: c.key, label: c.label }));
+    let rows: { id: string; fields: Record<string, unknown>; fit_score: number | null; fit_reason: string | null; qualified: boolean }[];
+    try {
+      rows = await selectAll(
+        (from, to) => req.supabase.from("quarry_leads").select("id, fields, fit_score, fit_reason, qualified").eq("job_id", id).order("fit_score", { ascending: false, nullsFirst: false }).order("id", { ascending: true }).range(from, to),
+        { max: MAX_EXPORT_ROWS }
+      );
+    } catch (err) {
+      return fail(req, reply, err, "export leads");
+    }
+    const sourcesByLead = new Map<string, ExportLead["sources"]>();
+    for (let i = 0; i < rows.length; i += 200) {
+      const { data: src } = await req.supabase.from("quarry_lead_sources").select("lead_id, field, url, evidence, confidence").in("lead_id", rows.slice(i, i + 200).map((r) => r.id));
+      for (const s of (src ?? []) as { lead_id: string; field: string; url: string; evidence: string | null; confidence: number | null }[]) {
+        const m = sourcesByLead.get(s.lead_id) ?? {};
+        (m[s.field] ??= []).push({ url: s.url, evidence: s.evidence, confidence: s.confidence });
+        sourcesByLead.set(s.lead_id, m);
+      }
+    }
+    const table = buildTable(columns, rows.map((r) => ({ ...r, sources: sourcesByLead.get(r.id) ?? {} })));
+    const file = kind === "csv" ? toCsv(table) : await toXlsx(table);
+
+    // A record of who exported what, for the audit trail. A failure to write it must not stop the download.
+    const { error: logErr } = await createAdminClient().from("quarry_exports").insert({ job_id: id, kind, status: "ready", row_count: rows.length, created_by: req.userId });
+    if (logErr) req.log.warn({ err: logErr, jobId: id }, "could not record the export");
+
+    reply.header("Content-Type", kind === "csv" ? "text/csv; charset=utf-8" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    reply.header("Content-Disposition", `attachment; filename="quarry-${id.slice(0, 8)}.${kind}"`);
+    reply.header("Cache-Control", "no-store");
+    return reply.send(file);
   });
 
   // ---- answers: resume the understanding ----

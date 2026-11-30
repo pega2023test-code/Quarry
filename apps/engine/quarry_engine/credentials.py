@@ -44,14 +44,16 @@ class CredentialClient:
     def __repr__(self) -> str:
         return f"CredentialClient(job={self._job_id})"
 
-    async def get(self, kind: str, *, role: str | None = None, refresh: bool = False) -> Credential:
+    async def get(self, kind: str, *, role: str | None = None, provider: str | None = None, refresh: bool = False) -> Credential:
         """kind: "llm", "search", "apify" or "enrichment:<provider>". role (llm only): "strong" or "fast"."""
-        cache_key = f"{kind}|{role or ''}"
+        cache_key = f"{kind}|{role or ''}|{provider or ''}"
         if not refresh and cache_key in self._cache:
             return self._cache[cache_key]
         body: dict[str, Any] = {"job_id": self._job_id, "kind": kind}
         if role:
             body["role"] = role
+        if provider:
+            body["provider"] = provider
         try:
             resp = await self._client.post(self._url, json=body, headers={"Authorization": f"Bearer {self._token}"})
         except httpx.HTTPError as exc:

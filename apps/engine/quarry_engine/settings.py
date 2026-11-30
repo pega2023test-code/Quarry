@@ -45,12 +45,13 @@ DEFAULTS: dict[str, Any] = {
     "schedulingAllowed": True,
     "webhookExportAllowed": True,
     "researchContextEnabled": False,
+    "sourceDomains": {},
 }
 
 
 @dataclass(frozen=True)
 class _Rule:
-    kind: Literal["min", "max", "and", "intersect", "union", "pref", "locked-number", "locked-costs"]
+    kind: Literal["min", "max", "and", "intersect", "union", "pref", "locked-number", "locked-costs", "locked-lists"]
     max_value: int | None = None
 
 
@@ -76,6 +77,7 @@ RULES: dict[str, _Rule] = {
     "schedulingAllowed": _Rule("and"),
     "webhookExportAllowed": _Rule("and"),
     "researchContextEnabled": _Rule("and"),
+    "sourceDomains": _Rule("locked-lists"),
 }
 
 
@@ -146,6 +148,14 @@ def _apply_level(cur: dict[str, Any], scope: str, incoming: Mapping[str, Any] | 
         elif kind == "locked-number":
             if may_price and _is_float_ok(v):
                 cur[key] = v
+        elif kind == "locked-lists":
+            if not may_price or not isinstance(v, Mapping):
+                continue
+            nxt_lists = dict(before)
+            for k, lst in v.items():
+                if _is_str_list(lst):
+                    nxt_lists[k] = list(lst)
+            cur[key] = nxt_lists
         elif kind == "locked-costs":
             if not may_price or not isinstance(v, Mapping):
                 continue

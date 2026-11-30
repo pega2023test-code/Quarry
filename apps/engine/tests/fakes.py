@@ -20,9 +20,22 @@ JOB_B = "40000000-0000-0000-0000-0000000000b1"
 
 def job_row(job_id: str, org: str, proj: str, **over: Any) -> dict[str, Any]:
     return {
-        "id": job_id, "org_id": org, "project_id": proj, "brief_id": str(uuid.uuid4()), "status": "queued", "use_case": None,
-        "instruction": "find dairy distributors", "cancel_requested": False, "credits_reserved": 0, "credits_used": 0,
-        "pages_fetched": 0, "leads_found": 0, "leads_qualified": 0, "clarify_round": 0, "budgets": {}, **over,
+        "id": job_id,
+        "org_id": org,
+        "project_id": proj,
+        "brief_id": str(uuid.uuid4()),
+        "status": "queued",
+        "use_case": None,
+        "instruction": "find dairy distributors",
+        "cancel_requested": False,
+        "credits_reserved": 0,
+        "credits_used": 0,
+        "pages_fetched": 0,
+        "leads_found": 0,
+        "leads_qualified": 0,
+        "clarify_round": 0,
+        "budgets": {},
+        **over,
     }
 
 
@@ -51,6 +64,10 @@ class FakeDb:
             elif op == "is" and arg == "null":
                 if row.get(key) is not None:
                     return False
+            elif op == "in":
+                wanted = [w.strip('"') for w in arg.strip("()").split(",") if w]
+                if str(row.get(key)) not in wanted:
+                    return False
         return True
 
     def _handle(self, request: httpx.Request) -> httpx.Response:
@@ -75,6 +92,15 @@ class FakeDb:
             if path in self.fail_inserts_into:
                 return httpx.Response(500, json={"message": "boom: column secret_col"})
             items = body if isinstance(body, list) else [body]
+            conflict = next((v for k, v in params if k == "on_conflict"), None)
+            if conflict:
+                cols = conflict.split(",")
+                fresh = []
+                for it in items:
+                    if any(all(r.get(c) == it.get(c) for c in cols) for r in rows):
+                        continue
+                    fresh.append(it)
+                items = fresh
             created = [{"id": str(uuid.uuid4()), **it} for it in items]
             rows.extend(created)
             return httpx.Response(201, json=created)

@@ -15,7 +15,11 @@ def make() -> FakeDb:
         {"job_id": JOB_A, "org_id": ORG_A, "project_id": PROJ_A, "fingerprint": "a1"},
         {"job_id": JOB_B, "org_id": ORG_B, "project_id": PROJ_B, "fingerprint": "b1"},
     )
-    fake.add("quarry_seen_leads", {"org_id": ORG_A, "project_id": PROJ_A, "fingerprint": "sa"}, {"org_id": ORG_B, "project_id": PROJ_B, "fingerprint": "sb"})
+    fake.add(
+        "quarry_seen_leads",
+        {"org_id": ORG_A, "project_id": PROJ_A, "fingerprint": "sa"},
+        {"org_id": ORG_B, "project_id": PROJ_B, "fingerprint": "sb"},
+    )
     return fake
 
 
@@ -110,9 +114,17 @@ async def test_database_errors_never_leak_their_detail() -> None:
 async def test_settings_levels_use_the_orgs_own_ids() -> None:
     fake = make()
     fake.add("org_billing", {"org_id": ORG_A, "plan_id": "plan-1"}, {"org_id": ORG_B, "plan_id": "plan-2"})
-    fake.add("quarry_settings", {"scope": "platform", "scope_id": None, "settings": {"maxPagesPerJob": 500}}, {"scope": "org", "scope_id": ORG_A, "settings": {"maxPagesPerJob": 50}}, {"scope": "org", "scope_id": ORG_B, "settings": {"maxPagesPerJob": 7}})
+    fake.add(
+        "quarry_settings",
+        {"scope": "platform", "scope_id": None, "settings": {"maxPagesPerJob": 500}},
+        {"scope": "org", "scope_id": ORG_A, "settings": {"maxPagesPerJob": 50}},
+        {"scope": "org", "scope_id": ORG_B, "settings": {"maxPagesPerJob": 7}},
+    )
     db, _ = await JobDb.load(fake.rest(), JOB_A)
     levels = await db.settings_levels()
     assert [(lv["scope"], lv["settings"]) for lv in levels] == [
-        ("platform", {"maxPagesPerJob": 500}), ("plan", None), ("org", {"maxPagesPerJob": 50}), ("project", None),
+        ("platform", {"maxPagesPerJob": 500}),
+        ("plan", None),
+        ("org", {"maxPagesPerJob": 50}),
+        ("project", None),
     ]

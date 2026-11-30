@@ -12,7 +12,9 @@ from quarry_engine.config import Config
 from quarry_engine.db import Rest
 from quarry_engine.health import HealthServer
 from quarry_engine.stages.planning import make_understand_handler
-from quarry_engine.worker import UNDERSTAND_QUEUE, Engine
+from quarry_engine.stages.run import make_run_handler
+from quarry_engine.stages.run_deps import make_production_deps
+from quarry_engine.worker import RUN_QUEUE, UNDERSTAND_QUEUE, Engine
 
 
 def _init_sentry(dsn: str) -> None:
@@ -31,7 +33,12 @@ async def run() -> None:
     _init_sentry(cfg.sentry_dsn)
 
     redis = aioredis.from_url(cfg.redis_url, decode_responses=True)  # type: ignore[no-untyped-call]
-    engine = Engine(cfg, Rest(cfg.supabase_url, cfg.supabase_service_role_key), redis, {UNDERSTAND_QUEUE: make_understand_handler()})
+    engine = Engine(
+        cfg,
+        Rest(cfg.supabase_url, cfg.supabase_service_role_key),
+        redis,
+        {UNDERSTAND_QUEUE: make_understand_handler(), RUN_QUEUE: make_run_handler(make_production_deps(cfg, redis))},
+    )
     health = HealthServer(cfg.port, lambda: engine.ready)
     await health.start()
     await engine.start()

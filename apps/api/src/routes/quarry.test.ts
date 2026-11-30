@@ -373,3 +373,39 @@ describe("refining", () => {
     expect((await post(`/v1/quarry/jobs/${J}/refine`, { instruction: "narrower please" })).statusCode).toBe(409);
   });
 });
+
+describe("exporting", () => {
+  beforeEach(() => {
+    h.leads = [{ id: "L1", fields: { company_name: "=cmd()" }, fit_score: 90, fit_reason: "good", qualified: true }];
+    h.sources = [{ lead_id: "L1", field: "company_name", url: "https://acme.test/about", evidence: "e", confidence: 0.9 }];
+  });
+
+  it("downloads a CSV with the values and their sources, and records the export", async () => {
+    const res = await post(`/v1/quarry/jobs/${J}/exports`, { kind: "csv" });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["content-type"]).toMatch(/text\/csv/);
+    expect(res.headers["content-disposition"]).toContain(`quarry-${J.slice(0, 8)}.csv`);
+    expect(res.body).toContain("Company (source)");
+    expect(res.body).toContain("https://acme.test/about");
+    expect(res.body).toContain("'=cmd()"); // a formula in scraped text is neutralised
+    expect(adminOps("quarry_exports", "insert")[0]!.payload).toMatchObject({ job_id: J, kind: "csv", row_count: 1, created_by: "u1" });
+  });
+
+  it("downloads an Excel file", async () => {
+    const res = await post(`/v1/quarry/jobs/${J}/exports`, { kind: "xlsx" });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["content-type"]).toMatch(/spreadsheetml/);
+    expect(res.rawPayload.subarray(0, 2).toString()).toBe("PK"); // an xlsx is a zip
+  });
+
+  it("is open to anyone who can see the job, including a viewer, and a 404 for anyone else", async () => {
+    h.canWrite = false;
+    expect((await post(`/v1/quarry/jobs/${J}/exports`, { kind: "csv" })).statusCode).toBe(200);
+    h.job = null;
+    expect((await post(`/v1/quarry/jobs/${J}/exports`, { kind: "csv" })).statusCode).toBe(404);
+  });
+
+  it("only offers the kinds it can make", async () => {
+    expect((await post(`/v1/quarry/jobs/${J}/exports`, { kind: "pdf" })).statusCode).toBe(400);
+  });
+});

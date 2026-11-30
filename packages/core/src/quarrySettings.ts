@@ -45,6 +45,8 @@ export interface QuarrySettings {
   schedulingAllowed: boolean;
   webhookExportAllowed: boolean;
   researchContextEnabled: boolean;
+  /** Directories and portals worth searching for each kind of search, by use case (for example tender portals). Set by the platform and the plan. */
+  sourceDomains: Record<string, string[]>;
 }
 
 export const QUARRY_DEFAULTS: QuarrySettings = {
@@ -69,6 +71,7 @@ export const QUARRY_DEFAULTS: QuarrySettings = {
   schedulingAllowed: true,
   webhookExportAllowed: true,
   researchContextEnabled: false,
+  sourceDomains: {},
 };
 
 type Rule =
@@ -79,7 +82,8 @@ type Rule =
   | { rule: "union" }
   | { rule: "pref" }
   | { rule: "locked-number" }
-  | { rule: "locked-costs" };
+  | { rule: "locked-costs" }
+  | { rule: "locked-lists" };
 
 const RULES: Record<keyof QuarrySettings, Rule> = {
   maxPagesPerJob: { rule: "min", type: "int" },
@@ -103,6 +107,7 @@ const RULES: Record<keyof QuarrySettings, Rule> = {
   schedulingAllowed: { rule: "and" },
   webhookExportAllowed: { rule: "and" },
   researchContextEnabled: { rule: "and" },
+  sourceDomains: { rule: "locked-lists" },
 };
 
 export interface SettingsLevel {
@@ -162,6 +167,13 @@ function applyLevel(cur: Record<string, unknown>, level: SettingsLevel): void {
       }
       case "locked-number": {
         if (mayPrice && isNonNegNumber(v)) cur[key] = v;
+        break;
+      }
+      case "locked-lists": {
+        if (!mayPrice || !v || typeof v !== "object" || Array.isArray(v)) break;
+        const next = { ...(before as Record<string, string[]>) };
+        for (const [k, list] of Object.entries(v as Record<string, unknown>)) if (isStrList(list)) next[k] = [...list];
+        cur[key] = next;
         break;
       }
       case "locked-costs": {

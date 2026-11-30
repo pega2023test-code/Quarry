@@ -11,6 +11,9 @@ dependencies = [
   "dnspython>=2.6,<3",
   "sentry-sdk>=2.0,<3",
   "litellm>=1.50,<2",
+  "crawl4ai>=0.7,<1",
+  "playwright>=1.48",
+  "selectolax>=1.0.2",
 ]
 
 [dependency-groups]
@@ -38,7 +41,7 @@ select = ["E", "F", "I", "B", "UP", "ASYNC", "S"]
 ignore = ["S101", "E501"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["S", "E501", "B017"]
+"tests/*" = ["S", "E501", "B017", "E741"]
 
 [tool.mypy]
 python_version = "3.13"
@@ -52,5 +55,5 @@ asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 
 [[tool.mypy.overrides]]
-module = ["bullmq", "bullmq.*", "fakeredis", "fakeredis.*"]
+module = ["bullmq", "bullmq.*", "fakeredis", "fakeredis.*", "crawl4ai", "crawl4ai.*"]
 ignore_missing_imports = true

@@ -146,6 +146,7 @@ async def test_revalidates_every_redirect_hop() -> None:
 
 async def test_refuses_a_redirect_to_a_metadata_literal_and_to_another_scheme() -> None:
     for location in ("http://169.254.169.254/latest/meta-data", "file:///etc/passwd", "gopher://x"):
+
         def handler(request: httpx.Request, loc: str = location) -> httpx.Response:
             return httpx.Response(301, headers={"location": loc})
 
