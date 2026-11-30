@@ -13,7 +13,7 @@ describe("connectionTitle", () => {
 describe("buildConnectionAlertEmail", () => {
   it("one connection: a specific subject, what happened, what it affects, how to fix", () => {
     const m = buildConnectionAlertEmail({ orgName: "Acme", connections: [claude], openUrl: "https://app.example/organization" });
-    expect(m.subject).toBe("Your App: your Anthropic connection needs reconnecting");
+    expect(m.subject).toBe("Quarry: your Anthropic connection needs reconnecting");
     for (const body of [m.html, m.text]) {
       expect(body).toContain("team@example.com");
       expect(body).toContain("Provider responded 401");
@@ -26,7 +26,7 @@ describe("buildConnectionAlertEmail", () => {
 
   it("several connections go in one email", () => {
     const m = buildConnectionAlertEmail({ orgName: "Acme", connections: [claude, gpt] });
-    expect(m.subject).toBe("Your App: 2 connections need reconnecting (Acme)");
+    expect(m.subject).toBe("Quarry: 2 connections need reconnecting (Acme)");
     expect(m.text).toContain("AI: Anthropic (team@example.com)");
   });
 

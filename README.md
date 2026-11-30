@@ -58,4 +58,4 @@ Every package fails the build on unused variables and parameters. `node scripts/
 
 ## Rename it
 
-`@app/*` is the package scope and "Your App" the display name. Set `APP_NAME` (API and worker) and `NEXT_PUBLIC_APP_NAME` (web), edit `packages/db/supabase/config.toml` email subjects, and search for `@app/` if you want another scope.
+`@app/*` is the package scope and "Quarry" the display name. Set `APP_NAME` (API and worker) and `NEXT_PUBLIC_APP_NAME` (web), edit `packages/db/supabase/config.toml` email subjects, and search for `@app/` if you want another scope.

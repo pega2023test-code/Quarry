@@ -30,7 +30,7 @@ describe("buildErrorRecord", () => {
   it("carries where, what and when, with params sanitized", () => {
     const err = new TypeError("bad");
     const r = buildErrorRecord({ source: "api", module: "apiClient", functionName: "rawApiFetch", endpoint: "GET /v1/x", status: 500, errorCode: "API_INTERNAL_ERROR", requestId: "r1", message: "bad", error: err, params: { password: "p", a: 1 } });
-    expect(r).toMatchObject({ app: "Your App", source: "api", errorType: "TypeError", module: "apiClient", functionName: "rawApiFetch", endpoint: "GET /v1/x", status: 500, errorCode: "API_INTERNAL_ERROR", requestId: "r1", params: { password: "[redacted]", a: 1 } });
+    expect(r).toMatchObject({ app: "Quarry", source: "api", errorType: "TypeError", module: "apiClient", functionName: "rawApiFetch", endpoint: "GET /v1/x", status: 500, errorCode: "API_INTERNAL_ERROR", requestId: "r1", params: { password: "[redacted]", a: 1 } });
     expect(r.stack).toContain("TypeError");
     expect(new Date(r.timestamp).toString()).not.toBe("Invalid Date");
   });

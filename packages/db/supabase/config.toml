@@ -226,11 +226,11 @@ otp_expiry = 3600
 # project paste the same subject + HTML into Dashboard → Authentication →
 # Email Templates.
 [auth.email.template.confirmation]
-subject = "Confirm your email for Your App"
+subject = "Confirm your email for Quarry"
 content_path = "./supabase/templates/confirmation.html"
 
 [auth.email.template.invite]
-subject = "You're invited to Your App"
+subject = "You're invited to Quarry"
 content_path = "./supabase/templates/invite.html"
 
 [auth.email.template.magic_link]
@@ -238,11 +238,11 @@ subject = "Your sign-in link"
 content_path = "./supabase/templates/magic_link.html"
 
 [auth.email.template.email_change]
-subject = "Confirm your new email for Your App"
+subject = "Confirm your new email for Quarry"
 content_path = "./supabase/templates/email_change.html"
 
 [auth.email.template.recovery]
-subject = "Reset your Your App password"
+subject = "Reset your Quarry password"
 content_path = "./supabase/templates/recovery.html"
 
 [auth.email.template.reauthentication]

@@ -34,7 +34,7 @@ export interface PlatformEmailSettings {
 }
 
 export const DEFAULT_PLATFORM_AI: PlatformAiSettings = { enabled: false, provider: "openrouter", model: "", defaultMonthlyCallsPerOrg: 50 };
-export const DEFAULT_PLATFORM_EMAIL: PlatformEmailSettings = { fromName: process.env.APP_NAME?.trim() || "Your App" };
+export const DEFAULT_PLATFORM_EMAIL: PlatformEmailSettings = { fromName: process.env.APP_NAME?.trim() || "Quarry" };
 
 export interface PlatformPaymentSettings {
   /** Whether customers can pay for a plan online. */
