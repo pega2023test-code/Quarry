@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { createAdminClient, decryptCredentials, getPlatformAiConnection, loadMasterKey, rowToEnvelope, usePlatformAiForOrg } from "@app/db";
+import { AI_DEFAULT_MODELS } from "@app/providers";
 import { estimateTokens, getAiConnections as listOwnAiConnections, selectProviderAndModel } from "../aiRouter.js";
 import { loadQuarrySettings } from "../quarry/settings.js";
 import { enforceActorLimits } from "../userRateLimit.js";
@@ -102,7 +103,7 @@ export const engineInternalRoutes: FastifyPluginAsync = async (app) => {
       const picked = await selectProviderAndModel(admin, connections, task, estimateTokens("", 2000));
       const { apiKey, model } = picked.credentials;
       if (!apiKey) return none();
-      return send(picked.provider, source, { apiKey }, model);
+      return send(picked.provider, source, { apiKey }, model || AI_DEFAULT_MODELS[picked.provider]);
     }
 
     // ---- search / apify / enrichment: the organization's connection, else the platform's key ----

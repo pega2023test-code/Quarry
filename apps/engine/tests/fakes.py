@@ -64,15 +64,20 @@ class FakeDb:
         rows = self.tables.setdefault(path, [])
         if request.method == "GET":
             out = [r for r in rows if self._match(r, params)]
+            order = next((v for k, v in params if k == "order"), None)
+            if order:
+                for spec in reversed(order.split(",")):
+                    col, _, direction = spec.partition(".")
+                    out.sort(key=lambda r, c=col: (r.get(c) is None, r.get(c)), reverse=direction == "desc")
             limit = next((int(v) for k, v in params if k == "limit"), None)
             return httpx.Response(200, json=out[:limit] if limit else out)
         if request.method == "POST":
             if path in self.fail_inserts_into:
                 return httpx.Response(500, json={"message": "boom: column secret_col"})
             items = body if isinstance(body, list) else [body]
-            for it in items:
-                rows.append({"id": str(uuid.uuid4()), **it})
-            return httpx.Response(201, json=items)
+            created = [{"id": str(uuid.uuid4()), **it} for it in items]
+            rows.extend(created)
+            return httpx.Response(201, json=created)
         if request.method == "PATCH":
             hit = [r for r in rows if self._match(r, params)]
             for r in hit:

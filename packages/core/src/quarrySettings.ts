@@ -184,3 +184,23 @@ export function resolveQuarrySettings(levels: SettingsLevel[]): QuarrySettings {
   for (const level of ordered) applyLevel(cur, level);
   return cur as unknown as QuarrySettings;
 }
+
+/** About 3 leads for every 10 pages fetched: a planning assumption, shown to the person as an estimate, never a promise. */
+export const LEADS_PER_PAGE = 0.3;
+
+export interface PlanEstimate {
+  pages: number;
+  targetLeads: number;
+  expectedLeads: number;
+  /** The most the job can cost (every target lead qualifying, never below the per-job minimum). Unused credits are refunded. */
+  estimatedCredits: number;
+}
+
+/** Page budget, lead target and credits for a plan, cut to the limits in `settings`. Mirrored in apps/engine/quarry_engine/estimate.py. */
+export function estimatePlan(settings: Pick<QuarrySettings, "maxPagesPerJob" | "maxLeadsPerJob" | "creditsPerQualifiedLead" | "minCreditsPerJob">, input: { pageBudget?: number | null; targetLeads?: number | null }): PlanEstimate {
+  const pages = Math.max(1, Math.min(input.pageBudget ?? settings.maxPagesPerJob, settings.maxPagesPerJob));
+  const targetLeads = Math.max(1, Math.min(input.targetLeads ?? settings.maxLeadsPerJob, settings.maxLeadsPerJob));
+  const expectedLeads = Math.min(targetLeads, Math.floor(pages * LEADS_PER_PAGE));
+  const estimatedCredits = Math.max(settings.minCreditsPerJob, Math.ceil(targetLeads * settings.creditsPerQualifiedLead));
+  return { pages, targetLeads, expectedLeads, estimatedCredits };
+}

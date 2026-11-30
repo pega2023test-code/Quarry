@@ -1,0 +1,12 @@
+{
+  "_comment": "Shared by the TypeScript and Python plan estimators. LEADS_PER_PAGE is an assumption (about 3 leads per 10 pages fetched); estimatedCredits is the most a job can cost: every target lead qualifying, never below the per-job minimum.",
+  "leadsPerPage": 0.3,
+  "cases": [
+    { "name": "a normal plan", "settings": {}, "input": { "pageBudget": 50, "targetLeads": 20 }, "expect": { "pages": 50, "targetLeads": 20, "expectedLeads": 15, "estimatedCredits": 20 } },
+    { "name": "asking for more than the limits is cut to the limits", "settings": {}, "input": { "pageBudget": 500, "targetLeads": 500 }, "expect": { "pages": 100, "targetLeads": 100, "expectedLeads": 30, "estimatedCredits": 100 } },
+    { "name": "a dearer credit rate rounds up", "settings": { "creditsPerQualifiedLead": 2.5 }, "input": { "pageBudget": 100, "targetLeads": 7 }, "expect": { "pages": 100, "targetLeads": 7, "expectedLeads": 7, "estimatedCredits": 18 } },
+    { "name": "the per-job minimum applies", "settings": {}, "input": { "pageBudget": 40, "targetLeads": 2 }, "expect": { "pages": 40, "targetLeads": 2, "expectedLeads": 2, "estimatedCredits": 5 } },
+    { "name": "nothing asked uses the limits", "settings": { "maxPagesPerJob": 60, "maxLeadsPerJob": 30 }, "input": {}, "expect": { "pages": 60, "targetLeads": 30, "expectedLeads": 18, "estimatedCredits": 30 } },
+    { "name": "a free rate still charges the minimum", "settings": { "creditsPerQualifiedLead": 0, "minCreditsPerJob": 0 }, "input": { "pageBudget": 10, "targetLeads": 10 }, "expect": { "pages": 10, "targetLeads": 10, "expectedLeads": 3, "estimatedCredits": 0 } }
+  ]
+}

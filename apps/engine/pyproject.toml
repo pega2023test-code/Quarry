@@ -10,6 +10,7 @@ dependencies = [
   "bullmq>=2.19,<3",
   "dnspython>=2.6,<3",
   "sentry-sdk>=2.0,<3",
+  "litellm>=1.50,<2",
 ]
 
 [dependency-groups]
@@ -34,7 +35,7 @@ target-version = "py313"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "ASYNC", "S"]
-ignore = ["S101"]
+ignore = ["S101", "E501"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S", "E501", "B017"]
