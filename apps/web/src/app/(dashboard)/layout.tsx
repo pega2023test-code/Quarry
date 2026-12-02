@@ -29,7 +29,8 @@ import { cn } from "@/lib/utils";
 import { NAV_GROUPS, PLATFORM_NAV_ITEMS } from "@/lib/nav";
 import { resetPlatformCache, usePlatform } from "@/lib/usePlatform";
 import { blockMessage, useBilling } from "@/lib/useBilling";
-import { PASSWORD_MIN_LENGTH, passwordError } from "@/lib/passwordRules";
+import { passwordError } from "@/lib/passwordRules";
+import { PasswordChecklist } from "@/components/PasswordChecklist";
 import { PageSkeleton } from "@/components/ui/skeleton";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { MobileNav } from "@/components/MobileNav";
@@ -458,10 +459,9 @@ function SetPasswordDialog({ open, onClose, onSet }: { open: boolean; onClose: (
         <div className="flex flex-col gap-3">
           <PasswordField id="newPw" label="New password" value={password} onChange={setPassword} />
           <PasswordField id="confirmPw" label="Confirm password" value={confirm} onChange={setConfirm} />
-          <p className="text-xs text-muted-foreground">
-            At least {PASSWORD_MIN_LENGTH} characters, with an uppercase letter, a lowercase letter, a number, and a
-            special character. It can&apos;t be one you&apos;ve used recently.
-          </p>
+          <div className="text-muted-foreground">
+            <PasswordChecklist password={password} confirm={confirm} />
+          </div>
           {error && <p className="text-sm text-destructive-ink">{error}</p>}
         </div>
         <DialogFooter>

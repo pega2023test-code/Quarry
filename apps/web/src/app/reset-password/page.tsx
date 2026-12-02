@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { apiFetch } from "@/lib/apiClient";
 import { LogoMark } from "@/components/LogoMark";
-import { PASSWORD_RULES_HINT, passwordError } from "@/lib/passwordRules";
+import { passwordError } from "@/lib/passwordRules";
+import { PasswordChecklist } from "@/components/PasswordChecklist";
 import { APP_NAME } from "@/lib/appInfo";
 
 /**
@@ -76,9 +77,9 @@ export default function ResetPasswordPage() {
               <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} />
               Show passwords
             </label>
-            <p className="hint" style={{ marginBottom: 12 }}>
-              {PASSWORD_RULES_HINT}
-            </p>
+            <div className="hint" style={{ marginBottom: 12 }}>
+              <PasswordChecklist password={password} confirm={confirm} />
+            </div>
             <button className="btn primary" style={{ width: "100%", justifyContent: "center" }} onClick={submit} disabled={busy || !password || !confirm}>
               {busy ? "Saving…" : "Set new password"}
             </button>

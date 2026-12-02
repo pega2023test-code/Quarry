@@ -17,10 +17,14 @@ SYSTEM = """You are Quarry's planner. Produce the plan for a web research job th
 - columns: the fields each result row should have, in a sensible order (up to 12). Short snake_case key, a label, a type
   (text, url, number, date, email, boolean, list) and a one-line description. Include what the person needs to judge and contact the
   lead. Never add columns for a person's private email or phone number: those can only come from a data provider, not from pages.
-- queries: 6 to 20 web search queries that would surface the target segments, varied in wording, including the geography. No quotes
-  around entire queries unless needed. Prefer queries that find company/organization pages, directories and lists.
+- queries: 6 to 20 web search queries that would surface the target segments, varied in wording, including the MOST SPECIFIC place
+  named (a city, not just its country). No quotes around entire queries unless needed.
+  Search for the TARGET ITSELF: the kind of business the person wants to reach, as it describes itself, or directories and lists of them
+  (for example "best restaurants in Hyderabad", "Hyderabad restaurants list"). Do NOT put the person's own product or what the target buys
+  into the query ("that buy bottled water"): a search engine returns sellers and competitors of that product, not the buyers.
+  Never search for suppliers, competitors, associations or news about the industry. Prefer pages of the targets and directories of them.
 - source_strategy: how we will search: the kinds of sources (company sites, trade directories, tender portals, association member lists),
-  specific directory or portal names worth searching if you know real ones, domains to include or avoid.
+  specific directory or portal names worth searching if you know real ones (not big consumer sites that block crawlers, such as Zomato, Tripadvisor, Justdial, Yelp, Google Maps), domains to include or avoid.
 - summary: two sentences telling the person what will be searched and what they will get.
 - assumptions: short bullet strings stating any assumption you made."""
 

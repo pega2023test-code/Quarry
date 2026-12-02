@@ -173,10 +173,10 @@ async def run_job(ctx: JobContext, deps: RunDeps) -> None:
         take = min(BATCH, page_budget - pages)
         batch, queue = queue[:take], queue[take:]
         results = await asyncio.gather(*(_read_page(ctx, deps, llm, plan, c) for c in batch))
-        pages += len(batch)
+        pages += sum(1 for _, fetched in results if fetched)  # a page that could not be opened (blocked, robots.txt) does not use the budget
 
         fresh: list[VerifiedLead] = []
-        for outcome in results:
+        for outcome, _ in results:
             for record in outcome:
                 lead, is_new = resolver.add(record)
                 if lead is not None and is_new:
@@ -219,10 +219,11 @@ async def _enrich(ctx: JobContext, deps: RunDeps, leads: list[VerifiedLead], wan
         lead.record = await enrich_record(lead.record, wanted, deps.enrichers, count)
 
 
-async def _read_page(ctx: JobContext, deps: RunDeps, llm: Llm, plan: Plan, cand: Candidate) -> list[LeadRecord]:
+async def _read_page(ctx: JobContext, deps: RunDeps, llm: Llm, plan: Plan, cand: Candidate) -> tuple[list[LeadRecord], bool]:
+    """The records found on one page, and whether the page was actually read."""
     host = urlsplit(cand.url).hostname or cand.url
     if await ctx.db.is_cancelled():
-        return []
+        return [], False
     outcome = await deps.ladder.fetch(cand.url)
     if isinstance(outcome, FetchFailure):
         await ctx.costs.record("page_fetch", 1, "http")
@@ -232,19 +233,19 @@ async def _read_page(ctx: JobContext, deps: RunDeps, llm: Llm, plan: Plan, cand:
             level="warn",
             data={"url": cand.url, "reason": outcome.reason},
         )
-        return []
+        return [], False
     page: Page = outcome
     await ctx.costs.record(_COST_KIND[page.backend], 1, page.backend)
     try:
         records = await extract_page(llm, plan, page)
     except LlmError as exc:
         await ctx.events.emit("extract", f"Could not read {host}: {exc}", level="warn", data={"url": cand.url, "reason": "error"})
-        return []
+        return [], True
     if not records:
         await ctx.events.emit("extract", f"Nothing relevant on {host}", data={"url": cand.url, "reason": "irrelevant"})
     else:
         await ctx.events.emit("extract", f"{len(records)} possible lead{'s' if len(records) != 1 else ''} on {host}")
-    return records
+    return records, True
 
 
 async def _verify(

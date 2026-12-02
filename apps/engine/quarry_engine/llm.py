@@ -84,6 +84,43 @@ def extract_json(text: str) -> Any:
         raise
 
 
+def salvage_truncated_json(text: str) -> Any:
+    """The complete part of a JSON answer that was cut off (the model ran out of room). Keeps everything up to the last closed object or
+    list and closes what is still open, so a page that produced 11 whole leads and half a twelfth still yields the 11. Raises
+    JSONDecodeError when nothing usable is there."""
+    s = _FENCE.sub("", text.strip())
+    start = s.find("{")
+    if start == -1:
+        raise json.JSONDecodeError("no json found", s, 0)
+    s = s[start:]
+    stack: list[str] = []
+    in_str = escaped = False
+    best: tuple[int, list[str]] | None = None
+    for i, ch in enumerate(s):
+        if in_str:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch in "{[":
+            stack.append("}" if ch == "{" else "]")
+        elif ch in "}]":
+            if not stack:
+                break
+            stack.pop()
+            if stack:  # a container just closed inside another one: everything up to here is whole
+                best = (i + 1, list(stack))
+    if best is None:
+        raise json.JSONDecodeError("nothing complete to keep", s, 0)
+    end, open_ = best
+    return json.loads(s[:end] + "".join(reversed(open_)))
+
+
 class Llm:
     def __init__(
         self,
@@ -97,7 +134,10 @@ class Llm:
         self._settings = settings
         self._complete = completer
 
-    async def complete_json(self, role: Role, system: str, user: str, schema: type[M], *, max_tokens: int = 3000, attempts: int = 3) -> M:
+    async def complete_json(
+        self, role: Role, system: str, user: str, schema: type[M], *, max_tokens: int = 3000, attempts: int = 3, salvage: bool = False
+    ) -> M:
+        """`salvage`: when the answer is cut off, keep what is complete (for answers that are lists of records) instead of asking again."""
         cred = await self._creds.get("llm", role=role)
         override = self._settings["modelStrong" if role == "strong" else "modelFast"]
         # A pinned model applies to a customer's OWN key. On the platform's key the platform's routing and cost controls decide.
@@ -116,13 +156,25 @@ class Llm:
                     model=model, api_key=api_key, system=sys_prompt, user=prompt, max_tokens=max_tokens, json_mode=True
                 )
             except Exception as exc:  # noqa: BLE001 - provider errors vary widely; never show their text
-                log.error("model call failed: %s", type(exc).__name__)
+                # For the operator's log only (the browser gets the plain sentence below). The key is removed from the text first.
+                detail = str(exc).replace(api_key, "[key]") if api_key else str(exc)
+                log.error("model call failed: %s (model %s, status %s): %s", type(exc).__name__, model, getattr(exc, "status_code", "?"), detail[:300])
                 raise LlmError("The AI provider did not answer. Please try again in a moment.") from exc
             await self._costs.record_llm(cred.provider, out.input_tokens, out.output_tokens)
             try:
-                return schema.model_validate(extract_json(out.text))
+                try:
+                    data = extract_json(out.text)
+                except json.JSONDecodeError:
+                    if not salvage:
+                        raise
+                    data = salvage_truncated_json(out.text)
+                    log.warning("model answer was cut off; kept the complete part")
+                return schema.model_validate(data)
             except (json.JSONDecodeError, ValidationError) as exc:
                 last_error = str(exc)[:600]
-                prompt = f"{user}\n\nYour previous answer was not valid ({last_error}). Answer again with corrected JSON only."
+                prompt = (
+                    f"{user}\n\nYour previous answer was not valid ({last_error}). It may have been too long. "
+                    "Answer again with corrected JSON only, shorter: fewer records and short quotes."
+                )
         log.error("model answer invalid after %s attempts: %s", attempts, last_error)
         raise LlmError("The AI gave an answer we could not use. Please try again.")

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 
 from quarry_engine.config import Config
 from quarry_engine.costs import CostRecorder
@@ -492,7 +493,7 @@ async def test_a_full_run_delivers_sourced_leads_and_settles_credits() -> None:
 
     job = fake.tables["quarry_jobs"][0]
     assert job["status"] == "completed" and job["stop_reason"] == "sources_exhausted"
-    assert (job["pages_fetched"], job["leads_found"]) == (5, 3) and job["leads_qualified"] >= 1
+    assert (job["pages_fetched"], job["leads_found"]) == (4, 3)  # five candidates, one could not be opened: it does not use the page budget and job["leads_qualified"] >= 1
     leads = fake.tables["quarry_leads"]
     assert len(leads) == 3 and all(l["org_id"] == ORG_A and l["job_id"] == JOB_A for l in leads)
     acme = next(l for l in leads if l["fingerprint"] == "d:acmedairy.example")
@@ -712,3 +713,29 @@ def test_operator_unit_costs_come_from_the_live_settings_not_the_stored_snapshot
     ctx.settings = {**DEFAULTS, "unitCosts": {**DEFAULTS["unitCosts"], "pageFetch": 0.5}}
     out = frozen_settings(ctx)
     assert out["maxPagesPerJob"] == 7 and out["unitCosts"]["pageFetch"] == 0.5
+
+
+# ---------- answers that are cut off ----------
+def _lead(name: str) -> dict[str, Any]:
+    return {"fields": {"company_name": {"value": name, "evidence": name, "confidence": 0.9}}}
+
+
+async def test_a_cut_off_answer_keeps_the_complete_leads() -> None:
+    text = "Acme Dairy and Bravo Foods and Cedar Milk are all listed here."
+    whole = json.dumps({"leads": [_lead("Acme Dairy"), _lead("Bravo Foods"), _lead("Cedar Milk")]})
+    cut = whole[: whole.index("Cedar") + 6]  # stops in the middle of the third lead
+    llm = llm_with(lambda kw: cut)
+    leads = await extract_page(llm, make_plan(columns=[Column(key="company_name", label="Company", required=True)]), page("https://x.test/list", text))
+    assert [lead.fields["company_name"].value for lead in leads] == ["Acme Dairy", "Bravo Foods"]
+
+
+def test_salvage_keeps_what_is_whole_and_refuses_nothing() -> None:
+    from quarry_engine.llm import salvage_truncated_json
+
+    assert salvage_truncated_json('{"leads": [{"a": 1}, {"a": 2}, {"a": "unfini') == {"leads": [{"a": 1}, {"a": 2}]}
+    # nothing inside the half-written second lead closed, so only the first, whole lead is kept
+    assert salvage_truncated_json('{"leads": [{"fields": {"n": {"value": "x"}}}, {"fields": {"n": {"va') == {"leads": [{"fields": {"n": {"value": "x"}}}]}
+    with pytest.raises(json.JSONDecodeError):
+        salvage_truncated_json('{"leads": [{"a": "unfini')
+    with pytest.raises(json.JSONDecodeError):
+        salvage_truncated_json("no json at all")

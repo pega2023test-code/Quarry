@@ -208,10 +208,14 @@ export interface PlanEstimate {
   estimatedCredits: number;
 }
 
+/** What a plan starts with when nothing else is asked: a small first run. The limits in settings still cap anything bigger. Mirrored in estimate.py. */
+export const DEFAULT_PAGE_BUDGET = 10;
+export const DEFAULT_TARGET_LEADS = 5;
+
 /** Page budget, lead target and credits for a plan, cut to the limits in `settings`. Mirrored in apps/engine/quarry_engine/estimate.py. */
 export function estimatePlan(settings: Pick<QuarrySettings, "maxPagesPerJob" | "maxLeadsPerJob" | "creditsPerQualifiedLead" | "minCreditsPerJob">, input: { pageBudget?: number | null; targetLeads?: number | null }): PlanEstimate {
-  const pages = Math.max(1, Math.min(input.pageBudget ?? settings.maxPagesPerJob, settings.maxPagesPerJob));
-  const targetLeads = Math.max(1, Math.min(input.targetLeads ?? settings.maxLeadsPerJob, settings.maxLeadsPerJob));
+  const pages = Math.max(1, Math.min(input.pageBudget ?? DEFAULT_PAGE_BUDGET, settings.maxPagesPerJob));
+  const targetLeads = Math.max(1, Math.min(input.targetLeads ?? DEFAULT_TARGET_LEADS, settings.maxLeadsPerJob));
   const expectedLeads = Math.min(targetLeads, Math.floor(pages * LEADS_PER_PAGE));
   const estimatedCredits = Math.max(settings.minCreditsPerJob, Math.ceil(targetLeads * settings.creditsPerQualifiedLead));
   return { pages, targetLeads, expectedLeads, estimatedCredits };

@@ -167,8 +167,8 @@ async def test_a_clear_brief_goes_straight_to_a_plan_awaiting_approval() -> None
     # Geography fell back to the default; queries are cleaned; numbers come from the settings, not the model.
     assert plan["geography"] == ["India"]
     assert plan["queries"] == ["dairy cooperatives India milk chilling centre", "amul union list"]
-    assert (plan["page_budget"], plan["target_leads"], plan["estimated_credits"]) == (100, 100, 100)
-    assert plan_row["estimated_credits"] == 100
+    assert (plan["page_budget"], plan["target_leads"], plan["estimated_credits"]) == (10, 5, 5)
+    assert plan_row["estimated_credits"] == 5
     assert [c["key"] for c in plan["columns"]][:2] == ["company_name", "website"]  # required columns come first, no duplicates
     assert [s["id"] for s in plan["segments"]] == ["dairy-co-ops", "dairy-co-ops-2"] and all(s["accepted"] for s in plan["segments"])
     # The brief now holds the structured understanding.
